@@ -4,6 +4,10 @@
 #include "common.h"
 #include "tim.h"
 
+/** @brief The font's width table: one nibble per character, the even one in the low nibble. */
+extern u8 g_fontPackedGlyphWidths[0x1C4];
+
+
 extern u8 getDigitBaseCode(void);
 extern void setDigitBaseCode(u8 val);
 extern void func_8002C130(void);

@@ -110,9 +110,9 @@ void func_80037D40(void) {
     }
     for (i = 0; i < 12; i++) {
         if (D_80074F20[i].cmd < 0) {
-            sndPlayBankSfx(D_80074F20[i].cmd, D_80074F20[i].arg1, D_80074F20[i].fieldC, D_80074F20[i].field8);
+            sndPlayBankSfx(D_80074F20[i].cmd, D_80074F20[i].arg1, D_80074F20[i].pan, D_80074F20[i].volume);
         } else if (D_80074F20[i].cmd > 0) {
-            sndPlaySfx(D_80074F20[i].cmd - 1, D_80074F20[i].arg1, D_80074F20[i].fieldC, D_80074F20[i].field8);
+            sndPlaySfx(D_80074F20[i].cmd - 1, D_80074F20[i].arg1, D_80074F20[i].pan, D_80074F20[i].volume);
         }
     }
     sndCmd45();
@@ -123,7 +123,7 @@ void func_80037D40(void) {
  * @brief Toggle the sound bank selector and return the corresponding bank table.
  *
  * XORs byte at g_fieldVars[0xC9] with 1, then reloads and checks:
- * returns D_80063388 if the toggled value is non-zero, D_8005F388 otherwise.
+ * returns g_soundSequenceBankBufferB if the toggled value is non-zero, g_soundSequenceBankBufferA otherwise.
  *
  * @return Pointer to the selected sound bank table.
  */
@@ -131,9 +131,9 @@ u8 *toggleSoundBank(void) {
 
     g_fieldVars->soundBankSelector ^= 1;
     if ((s8)g_fieldVars->soundBankSelector == 0) {
-        return D_8005F388;
+        return g_soundSequenceBankBufferA;
     }
-    return D_80063388;
+    return g_soundSequenceBankBufferB;
 }
 
 
@@ -142,8 +142,8 @@ u8 *toggleSoundBank(void) {
  *
  * Polls sndGetEngineState until it returns 0, then reads sound data from
  * D_80085220 using func_80039728 and plays it via sndProcessAudio.
- * Reads sound data a second time, selects a bank table (D_8005F388
- * or D_80063388) based on g_fieldVars field 0xC9, and calls
+ * Reads sound data a second time, selects a bank table (g_soundSequenceBankBufferA
+ * or g_soundSequenceBankBufferB) based on g_fieldVars field 0xC9, and calls
  * FastMemCpy. Sets the completion flag at g_fieldVars + 0xD6.
  */
 static void loadSoundBankA(void) {
@@ -157,9 +157,9 @@ static void loadSoundBankA(void) {
     sndProcessAudio(result, 1);
     result = func_80039728(D_80085220, 0, &size);
     if ((s8)g_fieldVars->soundBankSelector != 0) {
-        table = D_8005F388;
+        table = g_soundSequenceBankBufferA;
     } else {
-        table = D_80063388;
+        table = g_soundSequenceBankBufferB;
     }
     FastMemCpy(table, (u8 *)result, size);
     g_fieldVars->soundLoadComplete = 1;
@@ -170,8 +170,8 @@ static void loadSoundBankA(void) {
  * @brief Load and apply sound data from disc (variant B).
  *
  * Same as func_80037E60, but the bank table selection is inverted:
- * uses D_80063388 when g_fieldVars field 0xC9 is non-zero, and
- * D_8005F388 when it is zero.
+ * uses g_soundSequenceBankBufferB when g_fieldVars field 0xC9 is non-zero, and
+ * g_soundSequenceBankBufferA when it is zero.
  */
 static void loadSoundBankB(void) {
     s32 size;
@@ -184,9 +184,9 @@ static void loadSoundBankB(void) {
     sndProcessAudio(result, 1);
     result = func_80039728(D_80085220, 0, &size);
     if (g_fieldVars->soundBankSelector == 0) {
-        table = D_8005F388;
+        table = g_soundSequenceBankBufferA;
     } else {
-        table = D_80063388;
+        table = g_soundSequenceBankBufferB;
     }
     FastMemCpy(table, (u8 *)result, size);
     g_fieldVars->soundLoadComplete = 1;
@@ -207,7 +207,7 @@ void func_80037FB0(s32 variant, s32 bank, u8 *musicBuffer) {
 void func_80038030(u8 *musicBuffer) {
     FieldVars *ptr = &g_gameState.fieldVars;
 
-    if (!(g_battleConfig.unk2 & 0x10)) {
+    if (!(g_battleConfig.battleFlags & 0x10)) {
         while (sndGetStatus() == 2) {
             UpdateCdRead();
         }
@@ -226,11 +226,11 @@ void func_80038030(u8 *musicBuffer) {
             } while (ptr->soundLoadComplete == 0);
         }
 
-        D_8005F11C = sndCmd10(toggleSoundBank());
+        g_musicSequenceHandle = sndCmd10(toggleSoundBank());
         sndCmdC0(0, 0x7F);
     }
 
-    g_battleConfig.unk9 = (u8)ptr->soundBankSelector ^ 1;
+    g_battleConfig.soundBankSelector = (u8)ptr->soundBankSelector ^ 1;
     sndStopPlayback();
     sndCmdF1();
     sndSetMasterVolume(0x7F);

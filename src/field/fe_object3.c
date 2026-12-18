@@ -8,8 +8,6 @@
 #include "ui/window.h"
 #include "field/fe_object3.h"
 
-extern u8 g_unpauseVibrationPattern[];
-
 static inline void RunFieldPauseScreen(void (*callback)(void)) {
     DRAWENV pauseDrawEnv;
     DRAWENV fieldDrawEnv;
@@ -97,11 +95,11 @@ static inline void RunFieldPauseScreen(void (*callback)(void)) {
         prim = drawIconClut(ot, prim, vibrationStateIcon, x, y, neutralColor, clut);
         // blink pause, 16 frames on then 16 frames off
         if (!((tick >> 4) & 1)) {
-            prim = drawIcon(ot, prim, ICON_PAUSE, pauseWindow.x, pauseWindow.y, neutralColor);
+            prim = DrawIcon((P_TAG *)ot, prim, ICON_PAUSE, pauseWindow.x, pauseWindow.y, neutralColor);
         }
-        prim = func_8002B3A0(ot, prim, &vibrationSettingBoxDivider, neutralColor, WINDOW_FRAME_LEFT);
-        prim = func_8002B898(ot, prim, &pauseWindow, neutralColor);
-        func_8002B8BC(ot, prim, &pauseWindow, neutralColor, 8);
+        prim = DrawWindowFrameSides(ot, prim, &vibrationSettingBoxDivider, neutralColor, WINDOW_FRAME_LEFT);
+        prim = DrawWindowFrame(ot, prim, &pauseWindow, neutralColor);
+        DrawWindowTexturedBackground(ot, prim, &pauseWindow, neutralColor, 8);
 
         VSync(0);
         DrawOTag(ot);

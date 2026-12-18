@@ -976,7 +976,7 @@ dispatch:
         }
         break;
     case 0x14:
-        if (D_8005F170 && (inputNew & PADj)) {
+        if (g_debugMenuEntered && (inputNew & PADj)) {
             s32 i;
             s32 j;
 

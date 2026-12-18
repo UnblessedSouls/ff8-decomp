@@ -93,7 +93,7 @@ void func_8002C130(void) {
 
 
 /**
- * @brief Load the text font: its glyph sheet and CLUT into VRAM, its widths into D_800834D8.
+ * @brief Load the text font: its glyph sheet and CLUT into VRAM, its widths into g_fontPackedGlyphWidths.
  *
  * The glyph sheet goes to (TEXT_FONT_X, TEXT_FONT_Y) and, if the TIM has one,
  * the CLUT to (TEXT_CLUT_X, TEXT_CLUT_Y), at most TEXT_CLUT_ROWS rows of it.
@@ -127,7 +127,7 @@ void func_8002C3AC(NameFont *font, s32 useTimPosition) {
     if (useTimPosition == 0) {
         pixRect.x = TEXT_FONT_X;
         pixRect.y = TEXT_FONT_Y;
-        dst = D_800834D8;
+        dst = g_fontPackedGlyphWidths;
         if (tim->flags & TIM_HAS_CLUT) {
             clutRect = clut->rect;
             clutRect.x = TEXT_CLUT_X;
@@ -140,7 +140,7 @@ void func_8002C3AC(NameFont *font, s32 useTimPosition) {
     }
     /* The original's bug: dst is only set when useTimPosition is 0, so with it
      * set the widths are copied through an uninitialised pointer. */
-    memcpy(dst, p, sizeof(D_800834D8));
+    memcpy(dst, p, sizeof(g_fontPackedGlyphWidths));
     LoadImage(&pixRect, pixels->data);
     func_8002C130();
 }

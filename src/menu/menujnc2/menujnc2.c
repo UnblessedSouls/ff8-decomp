@@ -3214,7 +3214,7 @@ void *renderStatTableA(void *renderCtx, void *cursorY, s32 xBase, s32 yBase, s32
             color = 3;
         }
 
-        cy2 = drawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+        cy2 = DrawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
         x += 0x39;
         y += 4;
         if (indicator != 7) {
@@ -3297,7 +3297,7 @@ void *renderStatTableB(void *renderCtx, void *cursorY, s32 xBase, s32 yBase) {
             indicator = 0x6D;
             color = 3;
         }
-        cy2 = drawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+        cy2 = DrawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
         x += 0x39;
         y += 4;
         if (indicator != 7) {
@@ -3402,7 +3402,7 @@ void *renderStatTableC(void *renderCtx, void *cursorY, s32 xBase, s32 yBase, s32
             indicator = 0x6D;
             color = 3;
         }
-        cy2 = drawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+        cy2 = DrawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
         x += 0x39;
         y += 4;
         if (indicator != 7) {
@@ -3496,10 +3496,10 @@ void *renderStatTableD(void *renderCtx, void *cursorY, s32 xBase, s32 yBase) {
             color = 3;
         }
         if (func_801F5144(currentVal) != 0) {
-            cursorY = drawIcon(renderCtx, cursorY, ICON_GREEN_STAR, x + 0x12, y, g_menuTint[MENU_TINT_NORMAL]);
+            cursorY = DrawIcon(renderCtx, cursorY, ICON_GREEN_STAR, x + 0x12, y, g_menuTint[MENU_TINT_NORMAL]);
         }
         currentVal = func_801F510C(currentVal);
-        cy2 = drawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+        cy2 = DrawIcon(renderCtx, cursorY, entry->labelId, x, y, g_menuTint[MENU_TINT_NORMAL]);
         x += 0x39;
         y += 4;
         if (indicator != 7) {
@@ -3560,7 +3560,7 @@ void *renderStatGrid(void *renderCtx, void *cursorY, s32 x, s32 y) {
             yOff = rem * 13 + 11;
             xPos = x + xOff;
             yPos = y + yOff;
-            cursorY = drawIcon(ctx, cursorY, table->category + ICON_ABILITY_JUNCTION, xPos, yPos - 2, g_menuTint[MENU_TINT_NORMAL]);
+            cursorY = DrawIcon(ctx, cursorY, table->category + ICON_ABILITY_JUNCTION, xPos, yPos - 2, g_menuTint[MENU_TINT_NORMAL]);
             xPos += 14;
             namePtr = getAbilityName(table->slotIndex);
             gfInfo = 7;
@@ -3896,7 +3896,7 @@ void *renderGfMagicEntry(void *renderCtx, void *cursorY, s32 col, s32 row, s32 x
         if (gf->charIdx != 0xFF) {
             ysum = 7 + g_menuDisplayCfg.windowBackgroundRect.y + row * 13;
             xsum = 0x6C + g_menuDisplayCfg.windowBackgroundRect.x + xOff;
-            cursorY = drawIcon(renderCtx, cursorY, ICON_JUNCTION_MARK, xsum, ysum, g_menuTint[MENU_TINT_NORMAL]);
+            cursorY = DrawIcon(renderCtx, cursorY, ICON_JUNCTION_MARK, xsum, ysum, g_menuTint[MENU_TINT_NORMAL]);
         }
         ysum = 7 + g_menuDisplayCfg.windowBackgroundRect.y + row * 13;
         xsum = 0x90 + g_menuDisplayCfg.windowBackgroundRect.x + xOff;
@@ -3910,7 +3910,7 @@ void *renderGfMagicEntry(void *renderCtx, void *cursorY, s32 col, s32 row, s32 x
  *
  * Configures g_menuDisplayCfg for a scrollable GF list (icon 0x50,
  * 0x9A x 0x40, 4 columns), copies page/scroll/disc state from @p ctx,
- * renders a header icon via drawIcon, optionally draws a disc-count
+ * renders a header icon via DrawIcon, optionally draws a disc-count
  * indicator via func_801F5F60 when five or more discs are present, draws
  * the list frame via func_801F5F30, and finally registers
  * renderGfMagicEntry as the per-item callback via func_801EFBB4.
@@ -3938,7 +3938,7 @@ void *renderGfMagicPanel(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY, s
     g_menuDisplayCfg.itemId = ctx->discCount;
     g_menuDisplayCfg.itemAttr = ctx->charIdx;
 
-    result = drawIcon(renderCtx, cursorY, ICON_LV, x + 0x7F, y, g_menuTint[MENU_TINT_NORMAL]);
+    result = DrawIcon(renderCtx, cursorY, ICON_LV, x + 0x7F, y, g_menuTint[MENU_TINT_NORMAL]);
 
     if (ctx->discCount >= 5) {
         result = func_801F5F60(renderCtx, result, g_menuTint[MENU_TINT_NORMAL], 3);
@@ -4513,9 +4513,9 @@ void *renderJunctionHeader(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY,
 
     xPos = x + 8;
     yPos = y + 7;
-    cursorY = drawIcon(renderCtx, cursorY, icon1, xPos, yPos, g_menuTint[MENU_TINT_NORMAL]);
+    cursorY = DrawIcon(renderCtx, cursorY, icon1, xPos, yPos, g_menuTint[MENU_TINT_NORMAL]);
     xPos = x + 0x41;
-    cursorY = drawIcon(renderCtx, cursorY, icon2, xPos, yPos, g_menuTint[MENU_TINT_NORMAL]);
+    cursorY = DrawIcon(renderCtx, cursorY, icon2, xPos, yPos, g_menuTint[MENU_TINT_NORMAL]);
 
     cfg->iconType = 0;
     cfg->iconSubType = 0;
@@ -4609,7 +4609,7 @@ void *renderMagicJunctionEntry(void *renderCtx, void *cursorY, s32 col, s32 row,
         if (func_801F1CE8(charIdx, magicId) != 0) {
             ysum = 7 + g_menuDisplayCfg.windowBackgroundRect.y + row * 13;
             xsum = 0x49 + g_menuDisplayCfg.windowBackgroundRect.x + xOff;
-            cursorY = drawIcon(renderCtx, cursorY, ICON_JUNCTION_MARK, xsum, ysum, g_menuTint[MENU_TINT_NORMAL]);
+            cursorY = DrawIcon(renderCtx, cursorY, ICON_JUNCTION_MARK, xsum, ysum, g_menuTint[MENU_TINT_NORMAL]);
             color = 1;
         }
         bit = 1 << slot;
@@ -4632,7 +4632,7 @@ void *renderMagicJunctionEntry(void *renderCtx, void *cursorY, s32 col, s32 row,
  * 0x78 x 0x40, 4 columns), copies page/scroll/character state from @p ctx
  * (including the ability data pointer into cfg.dataPtr), optionally draws a
  * disc-count indicator via func_801F5F60 when five or more discs are present,
- * renders a header icon via drawIcon, draws the list frame via
+ * renders a header icon via DrawIcon, draws the list frame via
  * func_801F5F30, and finally registers renderMagicJunctionEntry as the
  * per-item callback via func_801EFBB4.
  *
@@ -4661,7 +4661,7 @@ void *renderMagicListPanel(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY,
         cursorY = func_801F5F60(renderCtx, cursorY, g_menuTint[MENU_TINT_NORMAL], 3);
     }
 
-    cursorY = drawIcon(renderCtx, cursorY, ICON_NUM, x + 0x54, y, g_menuTint[MENU_TINT_NORMAL]);
+    cursorY = DrawIcon(renderCtx, cursorY, ICON_NUM, x + 0x54, y, g_menuTint[MENU_TINT_NORMAL]);
     cursorY = func_801F5F30(renderCtx, cursorY, x + 0x24, y, g_menuTint[MENU_TINT_NORMAL], ctx->unk44);
     return func_801EFBB4(renderCtx, cursorY, renderMagicJunctionEntry);
 }
@@ -4716,7 +4716,7 @@ void *renderAbilityListEntry(void *ctx, void *cursorY, s32 row, s32 col, s32 pan
                 highlight = 7;
             }
             if (iconId != 0xFF) {
-                cursorY = drawIcon(ctx, cursorY, iconId + ICON_ABILITY_JUNCTION, stringX, textY - 2, g_menuTint[MENU_TINT_NORMAL]);
+                cursorY = DrawIcon(ctx, cursorY, iconId + ICON_ABILITY_JUNCTION, stringX, textY - 2, g_menuTint[MENU_TINT_NORMAL]);
             }
             {
                 s32 xOff = panelX + 0x24;
@@ -4889,12 +4889,12 @@ void *renderStatRowGrid(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY, s3
         if (cmdId != 0) {
             /* FIXME: regalloc hack — xPos is reused here as scratch for the category icon */
             xPos = getAbilityCategory(cmdId) + 0xD8;
-            cursorY = drawIcon(renderCtx, cursorY, xPos, x + 0x13, yPos - 2, g_menuTint[MENU_TINT_NORMAL]);
+            cursorY = DrawIcon(renderCtx, cursorY, xPos, x + 0x13, yPos - 2, g_menuTint[MENU_TINT_NORMAL]);
             xPos = x + 0x21;
             cursorY = func_801F0FEC(renderCtx, cursorY, xPos, yPos, getAbilityName(cmdId), highlight);
         }
         xPos = x + 7;
-        cursorY = drawIcon(renderCtx, cursorY, ICON_SMALL_ARROW_RIGHT, xPos, yPos + 2, g_menuTint[MENU_TINT_NORMAL]);
+        cursorY = DrawIcon(renderCtx, cursorY, ICON_SMALL_ARROW_RIGHT, xPos, yPos + 2, g_menuTint[MENU_TINT_NORMAL]);
     }
 
     cfg->iconType = 0x48;
@@ -4913,7 +4913,7 @@ void *renderStatRowGrid(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY, s3
  * @c g_junctionChars[charIdx].abilityRows ability rows for that character. Each nonzero
  * ability slot draws a category icon (via @c getAbilityCategory) and the
  * ability name (via @c getAbilityName), plus a fixed separator glyph; the
- * running display-list pointer is threaded through @c drawIcon /
+ * running display-list pointer is threaded through @c DrawIcon /
  * @c func_801F0FEC and the surrounding panel is closed with @c DrawMenuWindow.
  *
  * @param ctx       Junction menu context.
@@ -4944,11 +4944,11 @@ void *renderGfCompatGrid(JunctionMenuCtx *ctx, void *renderCtx, void *cursorY, s
             y2 = y + 9 + i * 13;
             gf = g_gameState.chars[charIdx].abilities[i];
             if (gf != 0) {
-                result = drawIcon(renderCtx, result, getAbilityCategory(gf) + ICON_ABILITY_JUNCTION, x + 0x2E, y2 - 2, g_menuTint[MENU_TINT_NORMAL]);
+                result = (s32)DrawIcon(renderCtx, (u8 *)result, getAbilityCategory(gf) + ICON_ABILITY_JUNCTION, x + 0x2E, y2 - 2, g_menuTint[MENU_TINT_NORMAL]);
                 cursorY = x + 0x3C;
                 result = func_801F0FEC(renderCtx, result, cursorY, y2, getAbilityName(gf), new_var);
             }
-            result = drawIcon(renderCtx, result, ICON_SMALL_ARROW_RIGHT, x + 0x22, y2 + 2, g_menuTint[MENU_TINT_NORMAL]);
+            result = (s32)DrawIcon(renderCtx, (u8 *)result, ICON_SMALL_ARROW_RIGHT, x + 0x22, y2 + 2, g_menuTint[MENU_TINT_NORMAL]);
             i++;
         } while (i < g_junctionChars[charIdx].abilityRows);
     }

@@ -29,13 +29,13 @@
 
 static void func_801A94B4(EffectEntity *entity);
 static void func_801A9508(EffectEntity *entity);
-static s32 func_801A9510(EffectEntity *entity);
-static s32 func_801A9810(EffectEntity *entity);
+static s32 func_801A9510(BattleTaskHeader *taskHeader);
+static s32 func_801A9810(BattleTaskHeader *taskHeader);
 static void func_801A99B4(EffectEntity *entity);
 static void func_801A95A8(EffectEntity *entity);
 static void func_801A9604(EffectEntity *entity);
 static void func_801A964C(EffectEntity *entity);
-static s32 func_801A9654(EffectEntity *entity);
+static s32 func_801A9654(BattleTaskHeader *taskHeader);
 static void func_801A96F4(EffectEntity *entity);
 static void func_801A974C(EffectEntity *entity);
 static void func_801A9780(EffectEntity *entity);
@@ -57,7 +57,7 @@ static void func_801A94B4(EffectEntity *entity) {
         entity->flags |= EFFECT_FLAG_STOP;
         entity->pc++;
     } else {
-        D_800F02C2 = D_801A9DF8[entity->unk024];
+        g_battleCameraTranslationOffset.vy = D_801A9DF8[entity->unk024];
     }
 }
 
@@ -71,16 +71,16 @@ static void func_801A9508(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-static s32 func_801A9510(EffectEntity *entity) {
+static s32 func_801A9510(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[2] = { func_801A94B4, func_801A9508 };
 
-    handlers[entity->pc](entity);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -116,16 +116,16 @@ static void func_801A964C(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-static s32 func_801A9654(EffectEntity *entity) {
+static s32 func_801A9654(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[3] = { func_801A95A8, func_801A9604, func_801A964C };
 
-    handlers[entity->pc](entity);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -148,7 +148,7 @@ static void func_801A974C(EffectEntity *entity) {
 /** @brief Opcode handler: hand the current part to battle, then stop. */
 static void func_801A9780(EffectEntity *entity) {
     if (entity->unk024 >= 30) {
-        func_800BFE1C(&entity->animSet->anims[entity->unk02A].parts[entity->unk02B]);
+        ApplyBattleTargetEffectResult(&entity->animSet->anims[entity->unk02A].parts[entity->unk02B]);
         entity->flags |= EFFECT_FLAG_STOP;
         entity->pc++;
     }
@@ -164,7 +164,8 @@ static void func_801A9808(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-static s32 func_801A9810(EffectEntity *entity) {
+static s32 func_801A9810(BattleTaskHeader *taskHeader) {
+    EffectEntity *entity = (EffectEntity *)taskHeader;
     EffectHandler handlers[4] = { func_801A96F4, func_801A974C, func_801A9780,
                                   func_801A9808 };
 
@@ -172,7 +173,7 @@ static s32 func_801A9810(EffectEntity *entity) {
     effectUpdateModelBounds(entity);
     handlers[entity->pc](entity);
     if (entity->unk024 == 0) {
-        func_800C4764(D_801A9E10, 0, 0x80);
+        QueueBattleBankSoundEffect(D_801A9E10, BATTLE_SFX_NO_KEY_ON_MASK, BATTLE_SFX_CENTER_PAN);
     }
     if (entity->unk024 == 20) {
         effectSpawnTask(&D_801E2590, func_801A9510, 0x40, entity);
@@ -183,7 +184,7 @@ static s32 func_801A9810(EffectEntity *entity) {
         child->steps = D_801A9E04;
     }
     if (entity->unk024 == 18) {
-        func_800C2BD0(&D_800EF2D0[entity->unk02D], 4);
+        TryStartBattleAnimationScript(&g_battleEntitySlots[entity->unk02D], 4);
     }
     entity->unk024++;
     if (entity->flags & EFFECT_FLAG_STOP) {
@@ -279,7 +280,8 @@ static void func_801A9B5C(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-s32 func_801A9B64(EffectEntity *entity) {
+s32 func_801A9B64(BattleTaskHeader *taskHeader) {
+    EffectEntity *entity = (EffectEntity *)taskHeader;
     EffectHandler handlers[11] = {
         func_801A998C, func_801A99A0, func_801A99B4, func_801A9A24, func_801A9A7C,
         func_801A9ADC, func_801A9AF0, func_801A9B18, func_801A9B2C, func_801A9B40,
@@ -287,7 +289,7 @@ s32 func_801A9B64(EffectEntity *entity) {
     };
     MATRIX *view = EFFECT_SCRATCHPAD;
 
-    *view = D_800F02C8;
+    *view = g_battleCameraMatrix;
     g_effectStackTop = (u8 *)view;
     g_effectStackBase = view;
     if (entity->unk05C & EFFECT_FRAME_ODD) {
@@ -302,10 +304,10 @@ s32 func_801A9B64(EffectEntity *entity) {
     g_effectParticleTotal = 0;
     entity->unk05E = 0;
     g_effectLiveTotal = 0;
-    entity->unk05E += func_800B2B68(&D_801E3020);
-    entity->unk05E += func_800B2B68(&D_801E30F0);
-    entity->unk05E += func_800B2B68(&g_effectChildPool);
-    entity->unk05E += func_800B2B68(&D_801E2590);
+    entity->unk05E += ProcessBattleTaskPool(&D_801E3020);
+    entity->unk05E += ProcessBattleTaskPool(&D_801E30F0);
+    entity->unk05E += ProcessBattleTaskPool(&g_effectChildPool);
+    entity->unk05E += ProcessBattleTaskPool(&D_801E2590);
     entity->unk05C++;
     entity->unk024++;
     if (entity->flags & EFFECT_FLAG_STOP) {

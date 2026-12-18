@@ -149,14 +149,14 @@ s32 getIconWidth(s32 idx) {
 }
 
 
-/** @brief Extracts a 4-bit nibble from packed byte array D_800834D8.
+/** @brief Extracts a 4-bit nibble from packed byte array g_fontPackedGlyphWidths.
  * Even indices return the low nibble; odd indices return the high nibble.
  * @note inline: drawDialogText has it expanded in place.
  * @param idx Nibble index.
  * @return The 4-bit value (0-15).
  */
 inline s32 getNibbleValue(s32 idx) {
-    u8 *base = D_800834D8;
+    u8 *base = g_fontPackedGlyphWidths;
     u32 val = base[idx >> 1];
     if (idx & 1) {
         val >>= 4;
@@ -171,7 +171,7 @@ inline s32 getNibbleValue(s32 idx) {
  * Folds the character code @p idx into a glyph index depending on which of
  * three ranges it falls in (< 0x100, < 0x1C00, or higher — the last range is
  * offset and tagged with bit 0x400), then reads the packed nibble table
- * @c D_800834D8 exactly like @ref getNibbleValue: even indices take the low
+ * @c g_fontPackedGlyphWidths exactly like @ref getNibbleValue: even indices take the low
  * nibble, odd indices the high nibble.
  *
  * @param idx Character code.
@@ -190,7 +190,7 @@ static s32 getCharWidth(s32 idx) {
         idx |= 0x400;
     }
 
-    base = D_800834D8;
+    base = g_fontPackedGlyphWidths;
     val = base[idx >> 1];
     if (idx & 1) {
         val >>= 4;
@@ -205,7 +205,7 @@ static s32 getCharWidth(s32 idx) {
  * Scans the string @p s, interpreting control codes (1/2/7 = line breaks,
  * 5 = special glyph resolved via @c func_8002C734 / @c getIconWidth,
  * 0x18-0x1F = multi-byte glyphs) and accumulating each line's pixel width from
- * the packed nibble-width table @ref D_800834D8. Tracks the widest line and the
+ * the packed nibble-width table @ref g_fontPackedGlyphWidths. Tracks the widest line and the
  * line count; codes below 0x10 (other than 1/2/5/7) consume a following
  * argument byte. When @p flag is 0 the scan stops at the first line break.
  *
@@ -274,7 +274,7 @@ static s32 measureText(u8 *s, s32 flag) {
                 c -= 0x18A0;
                 c |= 0x400;
             }
-            packed = D_800834D8[c >> 1];
+            packed = g_fontPackedGlyphWidths[c >> 1];
             if (c & 1) {
                 packed >>= 4;
             }

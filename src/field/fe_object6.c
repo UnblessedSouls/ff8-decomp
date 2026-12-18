@@ -12,22 +12,22 @@
 #include "field/fe_object6.h"
 
 /**
- * Pops 3 stack values (target, volume, pan), looks up an SFX entry in
+ * Pops 3 stack values (target, pan, volume), looks up an SFX entry in
  * the dispatcher-keyed bank table @c g_curFieldSfx, and plays the resulting
- * bank SFX with the popped parameters (volume masked to 8 bits, pan to 7).
+ * bank SFX with the popped parameters (pan masked to 8 bits, volume to 7).
  *
  * @param actor Pointer to the Actor event-script context.
  * @param a1    Dispatcher-supplied SFX bank index.
  * @return 2 (continue processing).
  */
 s32 opHandler_EFFECTPLAY2(ScriptContext *context, s32 a1) {
-    s32 val1, val2, val3;
-    val1 = POP(context);
-    val2 = POP(context);
-    val3 = POP(context);
-    val2 &= 0xFF;
-    val3 &= 0x7F;
-    sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, a1), val1, val2, val3);
+    s32 target, pan, volume;
+    target = POP(context);
+    pan = POP(context);
+    volume = POP(context);
+    pan &= 0xFF;
+    volume &= 0x7F;
+    sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, a1), target, pan, volume);
     return 2;
 }
 
@@ -210,7 +210,7 @@ void func_800B27C4(s32 entityIdx, s32 *sxy, s32 *out) {
  * Play a positional SFX for the entity. If the entity's @c 0x80 flag
  * is set, project the entity's screen position via @c func_800B27C4,
  * clamp the resulting screen X to @c [-0x200, 0x1FC] and remap to
- * @c [0x40, 0xFF] for stereo pan, clamp the perspective Z to
+ * @c [0x00, 0xFF] for stereo pan, clamp the perspective Z to
  * @c [8, 0x6E] and invert to volume (@c 0x7F-p). Then dispatch by
  * channel: @c 0 plays via the left bus (@c 0x400000), @c 1 plays via
  * the right bus (@c 0x800000). Within each channel, when @c msgActive
@@ -224,16 +224,16 @@ void func_800B27C4(s32 entityIdx, s32 *sxy, s32 *out) {
  * @param channel Output channel (0 = left bus, 1 = right bus).
  */
 void func_800B2864(Actor *actor, s32 channel, s32 unused2, s32 unused3) {
-    s32 pitch;
+    s32 pan;
     s32 volume;
 
     if (!(actor->context.flags & 0x80)) return;
 
-    func_800B27C4(actor->selfIndex, &pitch, &volume);
+    func_800B27C4(actor->selfIndex, &pan, &volume);
 
-    if (pitch < -0x200) pitch = -0x200;
-    else if (pitch >= 0x1FC) pitch = 0x1FC;
-    pitch = pitch / 4 + 0x80;
+    if (pan < -0x200) pan = -0x200;
+    else if (pan >= 0x1FC) pan = 0x1FC;
+    pan = pan / 4 + 0x80;
 
     volume /= 24;
     if (volume < 8) volume = 8;
@@ -243,24 +243,24 @@ void func_800B2864(Actor *actor, s32 channel, s32 unused2, s32 unused3) {
     switch (channel) {
     case 0:
         if ((u32)(actor->msgActive - 3) < 2) {
-            sndPlaySfx(0x40, 0x400000, pitch, volume);
+            sndPlaySfx(0x40, 0x400000, pan, volume);
         } else if ((s8)actor->unk188 != -1) {
-            sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, (s8)actor->unk188), 0x400000, pitch, volume);
+            sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, (s8)actor->unk188), 0x400000, pan, volume);
         } else if (actor->context.flags & 0x4000000) {
-            sndPlaySfx(0x36, 0x400000, pitch, volume);
+            sndPlaySfx(0x36, 0x400000, pan, volume);
         } else {
-            sndPlaySfx(3, 0x400000, pitch, volume);
+            sndPlaySfx(3, 0x400000, pan, volume);
         }
         break;
     case 1:
         if ((u32)(actor->msgActive - 3) < 2) {
-            sndPlaySfx(0x3F, 0x400000, pitch, volume);
+            sndPlaySfx(0x3F, 0x400000, pan, volume);
         } else if ((s8)actor->unk189 != -1) {
-            sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, (s8)actor->unk189), 0x800000, pitch, volume);
+            sndPlayBankSfx((s32)getOffsetTableEntry(g_curFieldSfx, (s8)actor->unk189), 0x800000, pan, volume);
         } else if (actor->context.flags & 0x4000000) {
-            sndPlaySfx(0x35, 0x400000, pitch, volume);
+            sndPlaySfx(0x35, 0x400000, pan, volume);
         } else {
-            sndPlaySfx(2, 0x400000, pitch, volume);
+            sndPlaySfx(2, 0x400000, pan, volume);
         }
         break;
     }
@@ -1289,7 +1289,7 @@ s32 opHandler_GETTIMER(ScriptContext *context) {
 /**
  * Show the countdown timer: pop its y and then its x into
  * @c g_fieldVars->countdownY / @c countdownX, set @ref FIELD_STATE_COUNTDOWN
- * and @ref BATTLE_FLAG_COUNTDOWN in @c battleFlags and @c g_battleConfig.unk2 (so battles show it
+ * and @ref BATTLE_FLAG_COUNTDOWN in @c battleFlags and @c g_battleConfig.battleFlags (so battles show it
  * too), then call @c setCountdownPosition and @c setCountdownVisible(1).
  *
  * @param actor Pointer to the Actor event-script context.
@@ -1300,7 +1300,7 @@ s32 opHandler_DISPTIMER(ScriptContext *context) {
     g_fieldVars->countdownX = POP_BYTE(context);
     g_fieldVars->stateFlags |= FIELD_STATE_COUNTDOWN;
     g_fieldVars->battleFlags |= BATTLE_FLAG_COUNTDOWN;
-    g_battleConfig.unk2 |= BATTLE_FLAG_COUNTDOWN;
+    g_battleConfig.battleFlags |= BATTLE_FLAG_COUNTDOWN;
     setCountdownPosition(g_fieldVars->countdownX, g_fieldVars->countdownY);
     setCountdownVisible(1);
     return 2;
@@ -1308,7 +1308,7 @@ s32 opHandler_DISPTIMER(ScriptContext *context) {
 
 /**
  * Hide the countdown timer: clear @ref FIELD_STATE_COUNTDOWN, the
- * @c battleFlags and @c g_battleConfig.unk2 bit @ref BATTLE_FLAG_COUNTDOWN, then call
+ * @c battleFlags and @c g_battleConfig.battleFlags bit @ref BATTLE_FLAG_COUNTDOWN, then call
  * @c setCountdownVisible(0). Inverse of @c opHandler_DISPTIMER.
  *
  * @param actor Pointer to the Actor event-script context.
@@ -1317,7 +1317,7 @@ s32 opHandler_DISPTIMER(ScriptContext *context) {
 s32 opHandler_KILLTIMER(ScriptContext *context) {
     g_fieldVars->stateFlags &= ~FIELD_STATE_COUNTDOWN;
     g_fieldVars->battleFlags &= ~BATTLE_FLAG_COUNTDOWN;
-    g_battleConfig.unk2 &= ~BATTLE_FLAG_COUNTDOWN;
+    g_battleConfig.battleFlags &= ~BATTLE_FLAG_COUNTDOWN;
     setCountdownVisible(0);
     return 2;
 }

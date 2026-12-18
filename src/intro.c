@@ -429,7 +429,7 @@ void waitForCorrectDisc(void) {
  *
  * SeeD sound loading: waits for @c g_fieldVars->soundLoadComplete before
  * starting music (@c sndCmd10(toggleSoundBank()), @c sndCmdC0(0, 0x7F)).
- * On exit, @c sndCmdC1(D_8005F11C, 0x60, 0) fades the music out and a
+ * On exit, @c sndCmdC1(g_musicSequenceHandle, 0x60, 0) fades the music out and a
  * final brightness ramp restores the display to full before returning.
  */
 void playBootIntro(void) {
@@ -505,7 +505,7 @@ void playBootIntro(void) {
             } while (g_fieldVars->soundLoadComplete == 0);
         }
 
-        D_8005F11C = sndCmd10(toggleSoundBank());
+        g_musicSequenceHandle = sndCmd10(toggleSoundBank());
         sndCmdC0(0, 0x7F);
 
         for (frame = 0; frame < 180; frame++) {
@@ -596,7 +596,7 @@ void playBootIntro(void) {
     }
 
 exit:
-    sndCmdC1(D_8005F11C, 0x60, 0);
+    sndCmdC1(g_musicSequenceHandle, 0x60, 0);
 
     if (brightness >= 256) {
         brightness = 0xFF;

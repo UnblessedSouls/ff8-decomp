@@ -925,7 +925,7 @@ s32 cardFlipHandler(HandlerNode *node) {
     g_cardFlipXform = (TransformBuf *)scratchAlloc(0x28);
     switch (node->state) {
     case CARD_FLIP_INIT:
-        node->phase = func_80023D04() % 2;
+        node->phase = NextSharedRandom15Bit() % 2;
         g_cardFlipSpin = !node->phase ? -0x400 : 0x400;
         g_cardFlipTarget.vx = !node->phase ? -0x8C : 0x8C;
         g_cardFlipXform->vec = g_cardFlipUpVec;

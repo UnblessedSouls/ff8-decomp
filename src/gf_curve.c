@@ -7,7 +7,7 @@
 #include "game.h"
 #include "ability.h"
 
-void func_8002153C(s32 partySlot, s32 stat) {
+void IncrementPartyMemberPermanentStatBonus(s32 partySlot, s32 stat) {
     CharacterData *cd = &g_gameState.chars[g_gameState.mainData.party.partyMembers[partySlot]];
 
     switch (stat) {
@@ -481,16 +481,16 @@ s32 func_8002257C(s32 partySlot, u16 exp) {
                 addCharMaxHp(partySlot, 30);
             }
             if (bc->characterAbilities & CHAR_ABILITY_STR_BONUS) {
-                func_8002153C(partySlot, 0);
+                IncrementPartyMemberPermanentStatBonus(partySlot, 0);
             }
             if (bc->characterAbilities & CHAR_ABILITY_VIT_BONUS) {
-                func_8002153C(partySlot, 1);
+                IncrementPartyMemberPermanentStatBonus(partySlot, 1);
             }
             if (bc->characterAbilities & CHAR_ABILITY_MAG_BONUS) {
-                func_8002153C(partySlot, 2);
+                IncrementPartyMemberPermanentStatBonus(partySlot, 2);
             }
             if (bc->characterAbilities & CHAR_ABILITY_SPR_BONUS) {
-                func_8002153C(partySlot, 3);
+                IncrementPartyMemberPermanentStatBonus(partySlot, 3);
             }
         }
     }

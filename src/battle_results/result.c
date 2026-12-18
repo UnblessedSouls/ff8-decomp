@@ -182,7 +182,7 @@ void startBattleResults(void) {
     u8 *card;
     JunctionableGfEntry *learnData;
     s32 *bits;
-    splitStruct *drop;
+    BattleItemDrop *drop;
 
     DrawSync(0);
     VSync(0);
@@ -204,32 +204,32 @@ void startBattleResults(void) {
         ctx->rewards[i].id = 0;
         ctx->rewards[i].count = 0;
     }
-    drop = g_battleChars.unk5E0;
+    drop = g_battleChars.itemDrops;
     count = 0;
-    for (i = 0; i < 24; i++, drop++) {
-        if (drop->unk0 == 0) {
+    for (i = 0; i < BATTLE_ITEM_DROP_CAPACITY; i++, drop++) {
+        if (drop->itemId == 0) {
             break;
         }
-        if (drop->unk1 == 0) {
+        if (drop->quantity == 0) {
             continue;
         }
         for (j = 0; j < 32; j++) {
             if (ctx->rewards[j].id == 0) {
-                ctx->rewards[j].id = drop->unk0;
-                ctx->rewards[j].count = drop->unk1;
+                ctx->rewards[j].id = drop->itemId;
+                ctx->rewards[j].count = drop->quantity;
                 count++;
                 break;
             }
-            if (ctx->rewards[j].id == drop->unk0) {
-                ctx->rewards[j].count += drop->unk1;
+            if (ctx->rewards[j].id == drop->itemId) {
+                ctx->rewards[j].count += drop->quantity;
                 break;
             }
         }
     }
-    card = g_battleChars.unk610;
-    for (i = 0; i < 8; i++) {
+    card = g_battleChars.cardRewardIds;
+    for (i = 0; i < BATTLE_CARD_REWARD_CAPACITY; i++) {
         id = *card++;
-        if (id == 0xFF) {
+        if (id == BATTLE_CARD_ID_NONE) {
             break;
         }
         id |= REWARD_CARD;
@@ -281,7 +281,7 @@ void startBattleResults(void) {
             } else {
                 prev = evalEntityXpCurve(i, level - 1);
                 next = evalEntityXpCurve(i, level);
-                ctx->expAcquired[i] = g_battleChars.unk574[i] + g_battleChars.unk57A[i];
+                ctx->expAcquired[i] = g_battleChars.sharedExp[i] + g_battleChars.killBonusExp[i];
                 ctx->nextLevelExp[i] = g_battleChars.chars[i].expToNextLevel;
                 if (ctx->expAcquired[i] == 0) {
                     ctx->noExpPopup[i] = 0x41;
@@ -315,7 +315,7 @@ void startBattleResults(void) {
     for (i = 0; i < GF_COUNT; i++) {
         ctx->gfLearned[i] = 0xFF;
         if (g_gameState.gfs[i].exists & GF_EXISTS) {
-            exp = g_battleChars.unk580[i] + g_battleChars.unk5A0[i];
+            exp = g_battleChars.gfSharedExp[i] + g_battleChars.gfKillBonusExp[i];
             if (func_8002274C(i, 0) != func_8002274C(i, exp)) {
                 ctx->gfLevelUp |= 1 << i;
                 ctx->gfWindows |= 1 << i;
@@ -323,10 +323,10 @@ void startBattleResults(void) {
             learning = g_gameState.gfs[i].learning;
             n = func_800369CC(i, list, 1);
             found = 0;
-            if (g_battleChars.unk5C0[i] != 0) {
+            if (g_battleChars.gfAp[i] != 0) {
                 for (m = 0; m < n; m++) {
                     if (learning == list[m].slotIndex && list[m].type == 1) {
-                        ctx->ap = g_battleChars.unk5C0[i];
+                        ctx->ap = g_battleChars.gfAp[i];
                         found = 1;
                     }
                 }
@@ -340,7 +340,7 @@ void startBattleResults(void) {
                 }
             }
             if (found) {
-                if (AddAbilityExp(i, g_battleChars.unk5C0[i])) {
+                if (AddAbilityExp(i, g_battleChars.gfAp[i])) {
                     learned = 0;
                     for (j = 0; j < n; j++) {
                         if (learning == list[j].slotIndex && list[j].type == 1) {

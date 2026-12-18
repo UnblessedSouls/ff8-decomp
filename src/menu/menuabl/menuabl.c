@@ -702,7 +702,7 @@ void *func_801E36AC(void *ctx, void *pkt, s32 col, s32 row, s32 scrollOffset) {
     y = y + (row * 13);
     index = (col * 11) + row;
     if (index < D_801E3D9C) {
-        pkt = drawIcon(ctx, pkt, ICON_ABILITY_MENU, x, y - 2, g_menuTint[MENU_TINT_NORMAL]);
+        pkt = DrawIcon(ctx, pkt, ICON_ABILITY_MENU, x, y - 2, g_menuTint[MENU_TINT_NORMAL]);
         x += 13;
         abilityId = D_801E3D84[index];
         entry = func_801E2920(abilityId);

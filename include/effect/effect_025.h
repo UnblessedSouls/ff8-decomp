@@ -45,7 +45,7 @@ extern BattleSpriteAnim D_801A8CA4;
 
 /** @brief Root entity pool: 2 entries of 0x64. */
 extern s32 D_801D3EC4;
-extern s32 D_801D3F94;
+extern struct BattleTaskPool D_801D3F94;
 
 /** @brief Script entity pool entries; the header is @ref D_801D4104. */
 extern s32 D_801D3FA4;
@@ -60,7 +60,7 @@ extern s32 D_801D7324;
 extern s32 D_801D3EA4;
 
 /** @brief Script entity pool: 4 entries of 0x58. */
-extern s32 D_801D4104;
+extern struct BattleTaskPool D_801D4104;
 
 /** @brief The two prim banks, one per parity of the frame counter. */
 extern u8 *D_801D3EBC;
@@ -76,14 +76,14 @@ extern EffectPoseModel D_801D20B8;
 extern EffectPoseModel D_801D238C;
 
 /** @brief Child entity pool: 0x40 entries of 0xC8. */
-extern s32 D_801D7314;
+extern struct BattleTaskPool D_801D7314;
 
 /** @brief Render state for the effect's own model. */
 extern s32 D_801ED2F4;
 extern EffectRender D_801ED304;
 
 /** @brief Spark pool: 0x1F4 entries of 0x84. */
-extern s32 D_801E74F4;
+extern struct BattleTaskPool D_801E74F4;
 extern EffectRenderPart D_801E7504;
 extern s32 D_801E7534;
 
@@ -93,6 +93,6 @@ extern s32 D_801E7534;
  * @brief Root script dispatcher: swap the prim bank, run one step, then run
  *        every child pool.
  */
-s32 func_801A81D0(EffectEntity *entity);
+s32 func_801A81D0(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_025_H */

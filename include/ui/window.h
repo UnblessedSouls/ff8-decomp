@@ -10,7 +10,7 @@
 #define BATTLE_ENTITY_BOX 0x02 /**< The entity has a box: frame and background. */
 #define BATTLE_ENTITY_DIALOG 0x08 /**< A dialog window: its render callback draws the box, not the generic renderer. */
 
-/** @brief func_8002B3A0 sides: draw the left corners and edge, the right ones. */
+/** @brief DrawWindowFrameSides sides: draw the left corners and edge, the right ones. */
 #define WINDOW_FRAME_LEFT 0x1
 #define WINDOW_FRAME_RIGHT 0x2
 
@@ -32,11 +32,11 @@ extern s32 getBattleEntityBrightness(s32 idx);
 extern void initBattleEntity(s32 idx);
 extern s32 clipBlitRects(BlitParams *arg);
 
-/* func_8002B3A0 draws a window's frame, func_8002B898 the whole frame; func_8002B8BC draws
+/* DrawWindowFrameSides draws a window's frame, DrawWindowFrame the whole frame; DrawWindowTexturedBackground draws
    its background, its bgOffset shifting the pattern. */
-extern DR_AREA *func_8002B3A0(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides);
-extern DR_AREA *func_8002B898(void *ot, DR_AREA *prim, RECT *rect, s32 color);
-extern DR_AREA *func_8002B8BC(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOffset);
+extern DR_AREA *DrawWindowFrameSides(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides);
+extern DR_AREA *DrawWindowFrame(void *ot, DR_AREA *prim, RECT *rect, s32 color);
+extern DR_AREA *DrawWindowTexturedBackground(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOffset);
 extern DR_AREA *drawWindowBackground(void *ot, DR_AREA *prim, RECT *rect, s32 color);
 
 extern ModeSprt *func_8002BAA0(u32 *ot, ModeSprt *p, RECT *rect, u32 color);

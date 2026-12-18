@@ -173,8 +173,8 @@ void *DrawMenuWindow(void *ot, void *prim, s32 progress, u32 color) {
         if (window->iconType != 0) {
             prim = DrawIconFromTable(ot, prim, iconTable, window->iconType, window->windowBackgroundRect.x, window->windowBackgroundRect.y, color);
         }
-        prim = func_8002B898(ot, prim, &window->windowBevelRect, color);
-        prim = func_8002B8BC(ot, prim, &window->windowBackgroundRect, color, 8);
+        prim = DrawWindowFrame(ot, prim, &window->windowBevelRect, color);
+        prim = DrawWindowTexturedBackground(ot, prim, &window->windowBackgroundRect, color, 8);
         if (progress < ONE) {
             prim = func_801EF800(ot, prim, &window->windowBevelRect);
         }
@@ -223,7 +223,7 @@ void *func_801EFBB4(void *ot, void *_prim, MenuRowCallback _drawRowCallback) {
 
     iconType = cfg->iconType;
     if (iconType != 0) {
-        prim = drawIcon(ot, prim, iconType, cfg->windowBackgroundRect.x, cfg->windowBackgroundRect.y, g_menuTint[MENU_TINT_NORMAL]);
+        prim = DrawIcon(ot, prim, iconType, cfg->windowBackgroundRect.x, cfg->windowBackgroundRect.y, g_menuTint[MENU_TINT_NORMAL]);
     }
 
     prim = func_801EF8D8(ot, prim);
@@ -263,7 +263,7 @@ void *func_801EFBB4(void *ot, void *_prim, MenuRowCallback _drawRowCallback) {
             if (remainingWidth >= 9) {
                 cfg->windowBevelRect.w = 8;
                 cfg->windowBevelRect.x = cfg->windowBackgroundRect.x + remainingWidth - 8;
-                prim = func_8002B3A0(ot, prim, &cfg->windowBevelRect, g_menuTint[MENU_TINT_NORMAL], WINDOW_FRAME_RIGHT);
+                prim = DrawWindowFrameSides(ot, prim, &cfg->windowBevelRect, g_menuTint[MENU_TINT_NORMAL], WINDOW_FRAME_RIGHT);
             }
 
             cfg->windowBevelRect.x = cfg->windowBackgroundRect.x + 8;
@@ -278,7 +278,7 @@ void *func_801EFBB4(void *ot, void *_prim, MenuRowCallback _drawRowCallback) {
             if (remainingWidth >= 9) {
                 cfg->windowBevelRect.w = 8;
                 cfg->windowBevelRect.x = cfg->windowBackgroundRect.x + transitionWidth;
-                prim = func_8002B3A0(ot, prim, &cfg->windowBevelRect, g_menuTint[MENU_TINT_NORMAL], WINDOW_FRAME_LEFT);
+                prim = DrawWindowFrameSides(ot, prim, &cfg->windowBevelRect, g_menuTint[MENU_TINT_NORMAL], WINDOW_FRAME_LEFT);
             }
 
             cfg->windowBevelRect.x = cfg->windowBackgroundRect.x + transitionWidth;

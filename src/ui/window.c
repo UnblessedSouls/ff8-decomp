@@ -535,7 +535,7 @@ s32 clipBlitRects(BlitParams *arg) {
  * @param sides WINDOW_FRAME_LEFT and/or WINDOW_FRAME_RIGHT.
  * @return The first free packet after the ones written.
  */
-DR_AREA *func_8002B3A0(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides) {
+DR_AREA *DrawWindowFrameSides(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides) {
     DR_TWIN *twin;
     TSPRT *corner;
     ModeSprt *p;
@@ -776,7 +776,7 @@ DR_AREA *func_8002B3A0(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides
 }
 
 /**
- * @brief Draw a window's whole frame: func_8002B3A0 with both sides.
+ * @brief Draw a window's whole frame: DrawWindowFrameSides with both sides.
  *
  * @param ot Ordering-table slot the packets are linked into.
  * @param prim First free packet.
@@ -784,8 +784,8 @@ DR_AREA *func_8002B3A0(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 sides
  * @param color Colour word.
  * @return The first free packet after the ones written.
  */
-DR_AREA *func_8002B898(void *ot, DR_AREA *prim, RECT *rect, s32 color) {
-    return func_8002B3A0(ot, prim, rect, color, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
+DR_AREA *DrawWindowFrame(void *ot, DR_AREA *prim, RECT *rect, s32 color) {
+    return DrawWindowFrameSides(ot, prim, rect, color, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
 }
 
 /**
@@ -813,7 +813,7 @@ DR_AREA *func_8002B898(void *ot, DR_AREA *prim, RECT *rect, s32 color) {
  * @param bgOffset Pattern offset: x in bits 0-15, v in bits 16-19.
  * @return The first free packet after the ones written.
  */
-DR_AREA *func_8002B8BC(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOffset) {
+DR_AREA *DrawWindowTexturedBackground(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOffset) {
     DR_TWIN *twin;
     ModeSprt *p;
     u32 *tw;
@@ -903,7 +903,7 @@ DR_AREA *func_8002B8BC(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOff
 }
 
 /**
- * @brief Draw a window's background: func_8002B8BC with a bgOffset of 0.
+ * @brief Draw a window's background: DrawWindowTexturedBackground with a bgOffset of 0.
  *
  * A semi-transparent colour word draws a see-through box.
  *
@@ -914,7 +914,7 @@ DR_AREA *func_8002B8BC(void *ot, DR_AREA *prim, RECT *rect, s32 color, s32 bgOff
  * @return The primitive cursor after the packets.
  */
 DR_AREA *drawWindowBackground(void *ot, DR_AREA *prim, RECT *rect, s32 color) {
-    return func_8002B8BC(ot, prim, rect, color, 0);
+    return DrawWindowTexturedBackground(ot, prim, rect, color, 0);
 }
 
 
@@ -984,7 +984,7 @@ ModeSprt *func_8002BAA0(u32 *ot, ModeSprt *p, RECT *rect, u32 color) {
 
 
 /**
- * @brief Draw a window box: its whole frame (func_8002B3A0 with both sides),
+ * @brief Draw a window box: its whole frame (DrawWindowFrameSides with both sides),
  * then its background (drawWindowBackground).
  * @param ot Ordering table.
  * @param prim Primitive buffer cursor.
@@ -996,7 +996,7 @@ DR_AREA *func_8002BC10(P_TAG *ot, DR_AREA *prim, RECT *rect, s32 color)
 {
     DR_AREA *p;
 
-    p = func_8002B3A0(ot, prim, rect, color, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
+    p = DrawWindowFrameSides(ot, prim, rect, color, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
 
     return drawWindowBackground(ot, p, rect, color);
 }
@@ -1063,7 +1063,7 @@ static void *func_8002BC6C(u32 *ot, s32 idx, void *head) {
         r.h = e->boundRect.h;
         rect = &r; /* the original keeps &r in a register across both calls */
         colour |= e->drawMode & COLOUR_WORD_CODE;
-        p = func_8002B3A0(ot, p, rect, colour, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
+        p = DrawWindowFrameSides(ot, p, rect, colour, WINDOW_FRAME_LEFT | WINDOW_FRAME_RIGHT);
         p = drawWindowBackground(ot, p, rect, colour);
         getAddrNewFast(ot, link);
         SetDrawArea(p, &e->clipBound.rect);

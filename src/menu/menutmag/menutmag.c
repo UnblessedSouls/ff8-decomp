@@ -302,7 +302,7 @@ static void *func_801E5F5C(void *ot, void *prim, MenuDisplayConfig *cfg, u32 col
     prim = func_801E5D1C(ot, prim, cfg, color, magPage);
     prim = func_801E5C34(ot, prim, cfg, color, magPage);
     prim = func_801E5AF0(ot, prim, cfg, color, magPage);
-    prim = func_8002B898(ot, prim, &cfg->windowBackgroundRect, color);
+    prim = DrawWindowFrame(ot, prim, &cfg->windowBackgroundRect, color);
     return func_801E5E2C(ot, prim, cfg, color, magPage);
 }
 
@@ -332,7 +332,7 @@ static void *func_801E606C(void *ot, void *prim, MagazinePageEntry *magPage) {
     g_menuDisplayCfg.windowBackgroundRect.y = 196;
     g_menuDisplayCfg.windowBackgroundRect.w = 336;
     g_menuDisplayCfg.windowBackgroundRect.h = 20;
-    prim = func_8002B898(ot, prim, &g_menuDisplayCfg.windowBackgroundRect, menuTint);
+    prim = DrawWindowFrame(ot, prim, &g_menuDisplayCfg.windowBackgroundRect, menuTint);
     return func_801E5E2C(ot, prim, &g_menuDisplayCfg, menuTint, magPage);
 }
 

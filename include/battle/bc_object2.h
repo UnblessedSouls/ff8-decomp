@@ -1,196 +1,151 @@
 #ifndef BC_OBJECT2_H
 #define BC_OBJECT2_H
 
+enum {
+    BATTLE_STATUS_DEFEND_INDEX = 19,
+    BATTLE_STATUS_DEFEND = 1 << BATTLE_STATUS_DEFEND_INDEX,
+    BATTLE_STATUS_BACK_ATTACKED_INDEX = 23,
+    BATTLE_STATUS_BACK_ATTACKED = 1 << BATTLE_STATUS_BACK_ATTACKED_INDEX
+};
 
-#define BATTLE_ENTITY_FLAG_BIT_0   (1 << 0)  /* 0x00000000 */
-#define BATTLE_ENTITY_FLAG_BIT_10  (1 << 10) /* 0x00000400 */
-#define BATTLE_ENTITY_FLAG_BIT_11  (1 << 11) /* 0x00000800 */
-#define BATTLE_ENTITY_FLAG_BIT_12  (1 << 12) /* 0x00001000 */
-#define BATTLE_ENTITY_FLAG_BIT_13  (1 << 13) /* 0x00002000 */
-#define BATTLE_ENTITY_FLAG_BIT_14  (1 << 14) /* 0x00004000 */
-#define BATTLE_ENTITY_FLAG_BIT_15  (1 << 15) /* 0x00008000 */
-#define BATTLE_ENTITY_FLAG_BIT_16  (1 << 16) /* 0x00010000 */
-#define BATTLE_ENTITY_FLAG_BIT_17  (1 << 17) /* 0x00020000 */
-#define BATTLE_ENTITY_FLAG_BIT_19  (1 << 19) /* 0x00080000 */
-#define BATTLE_ENTITY_FLAG_BIT_20  (1 << 20) /* 0x00100000 */ 
-#define BATTLE_ENTITY_FLAG_BIT_21  (1 << 21) /* 0x00200000 */
-#define BATTLE_ENTITY_FLAG_BIT_22  (1 << 22) /* 0x00400000 */
-#define BATTLE_ENTITY_FLAG_BIT_23  (1 << 23) /* 0x00800000 */
-#define BATTLE_ENTITY_FLAG_BIT_24  (1 << 24) /* 0x01000000 */
-#define BATTLE_ENTITY_FLAG_BIT_25  (1 << 25) /* 0x02000000 */
-#define BATTLE_ENTITY_FLAG_BIT_26  (1 << 26) /* 0x04000000 */
-                                                
-#define ENTITY_FLAG_1 1
-#define ENTITY_FLAG_4 8
+enum BattleResistanceIndex {
+    BATTLE_RESISTANCE_KO = 0,
+    BATTLE_RESISTANCE_POISON = 1,
+    BATTLE_RESISTANCE_PETRIFY = 2,
+    BATTLE_RESISTANCE_DARKNESS = 3,
+    BATTLE_RESISTANCE_SILENCE = 4,
+    BATTLE_RESISTANCE_BERSERK = 5,
+    BATTLE_RESISTANCE_ZOMBIE = 6,
+    BATTLE_RESISTANCE_SLEEP = 8,
+    BATTLE_RESISTANCE_HASTE = 9,
+    BATTLE_RESISTANCE_SLOW = 10,
+    BATTLE_RESISTANCE_STOP = 11,
+    BATTLE_RESISTANCE_REGEN = 12,
+    BATTLE_RESISTANCE_REFLECT = 15,
+    BATTLE_RESISTANCE_CURSE = 17,
+    BATTLE_RESISTANCE_DOOM = 18,
+    BATTLE_RESISTANCE_PETRIFYING = 20,
+    BATTLE_RESISTANCE_FLOAT = 21,
+    BATTLE_RESISTANCE_CONFUSE = 22,
+    BATTLE_RESISTANCE_DRAIN = 23,
+    BATTLE_RESISTANCE_EJECT = 24,
+    BATTLE_RESISTANCE_VITALITY_ZERO = 32
+};
 
+enum {
+    BATTLE_STATUS_RESISTANCE_NORMAL = 100,
+    BATTLE_STATUS_RESISTANCE_IMMUNE = 200
+};
 
+u16 ResolveBattleRenzokukenFinisherTargetMask(s32, u16);
 
-u16 func_8009BAC4(s32, u16);
+u16 GetBattleGfTargetMask(s32 gfEntityId);
 
-u16 func_8009BB3C(s32);
+void ResolveRenzokukenMultiHitFinisher(void);
 
-s32 func_8009BB98(void);
+void ResolveRenzokukenFinisherPerTarget(void);
 
-BattleEntry* func_8009BBD0(void);
+s32 IsBattlePhysicalAttackBlocked(s32 targetSlotIndex);
 
-void func_8009BC28(void);
+s32 IsBattlePhysicalAttackGuaranteedHit(s32 attackerSlotIndex, s32 targetSlotIndex);
 
-void func_8009BCE4(void);
+void RollBattlePhysicalAttackCriticalHit(s32 attackerSlotIndex, s32 targetSlotIndex);
 
-s32 func_8009BD60(s32);
+s32 CheckBattlePhysicalAttackHit(s32 attackerSlotIndex, s32 targetSlotIndex);
 
-s32 func_8009BDD0(s32, s32);
+s32 GetReconciledBattleStatusBits(s32 previousBattleStatus, s32 *battleStatus, s32 statusMask);
 
-void func_8009BE24(s32, s32);
+void ReconcileBattleStatusChanges(s32 previousBattleStatus, s32 *battleStatus);
 
-s32 func_8009BEA4(s32, s32);
+s32 TryApplyBattlePersistentStatus(s32, u16*, s32*, s32);
 
-s32 func_8009BF50(s32, s32*, s32);
+s32 TryApplyBattleStatus(s32, s32, s32*, u32);
 
-void func_8009BF70(s32, s32*);
+s32 TryApplyBattleAttackStatus(s32 unusedActorSlotIndex, s32 targetSlotIndex, s32 resistanceIndex, s32 statusFlag,
+                               s32 isBattleStatus, s32 attackStat, s32 defenseStat, s32 statusAccuracy);
 
-s32 func_8009BFE0(s32, u16*, s32*, s32);
+s32 GetBattleEntityEffectiveDefense(s32 entitySlotIndex, s32 defenseType);
 
-s32 func_8009C090(s32, s32, s32*, u32);
+u8 ApplyBattleAttackStatusesOnFinalHit(s32 attackerSlotIndex, s32 targetSlotIndex, s32 damageCategory);
 
-s32 func_8009C104(s32, s32, s32, s32, s32, s32, s32, s32);
+u8 GetBattleAttackElementIndex(u16);
 
-s32 func_8009C300(s32, s32);
+s32 GetBattleTargetElementDefense(s32, s32);
 
-u8 func_8009C390(s32, s32, s32);
+s32 ResolveBattleDrainPolarity(s32, s32, s32);
 
-u8 func_8009C570(u16);
+s32 CapBattleDamage(s32);
 
-s32 func_8009C598(s32, s32);
+void CalculateBattleDrainResult(s32 attackerSlotIndex, s32 targetSlotIndex, s32 damage);
 
-s32 func_8009C610(s32, s32, s32);
+void ApplyBattleThunderRetaliation(s32, s32, s32);
 
-s32 func_8009C6CC(s32);
+void ResolveBattleDamageSideEffects(s32, s32, s32, s32, s32);
 
-void func_8009C6E4(s32, s32, s32);
+void ApplyPendingBattleInventoryChange(s32);
 
-void func_8009C798(s32, s32, s32);
+void ProcessBattleMug(s32 actorSlotIndex, s32 targetSlotIndex);
 
-void func_8009C8B8(s32, s32, s32, s32, s32);
+void ClearBattleBackAttackStatusIfPhysical(s32);
 
-void func_8009CA14(s32);
+s32 ApplyBattlePhysicalDamageModifiers(s32, s32, s32, s32);
 
-void func_8009CAD8(s32, s32);
+s32 GetBattleDamageRandomMultiplier(void);
 
-void func_8009CD10(s32);
+s32 CalculateBattlePhysicalDamage(s32, s32, s32, u32);
 
-void func_8009CD44(s32);
+s32 ResolveBattlePhysicalAttackDamage(s32 attackerSlotIndex, s32 targetSlotIndex, s32 attackPower, s32 damageType);
 
-s32 func_8009CD78(s32, s32, s32, s32);
+s32 CalculateBattleGunbladeAttackDamage(s32 attackerSlotIndex, s32 targetSlotIndex, s32 attackPower);
 
-s32 func_8009CF18(void);
+s32 NormalizeBattleRecoveryAmount(s32 unusedActorSlotIndex, s32 targetSlotIndex, s32 recoveryAmount);
 
-s32 func_8009CF38(s32, s32, s32, u32);
+void ResolveBattleRecoveryStatusRemoval(s32 targetSlotIndex, s32 recoveryPower,
+    u16 persistentStatusMask, u32 temporaryStatusMask);
 
-s32 func_8009D174(s32, s32, s32, s32);
+s32 CalculateBattleMagicRecovery(s32 actorSlotIndex, s32 targetSlotIndex, s32 recoveryPower, s32 recoveryMode);
 
-s32 func_8009D228(s32, s32, s32);
+s32 CalculateBattleRolledRecovery(s32 actorSlotIndex, s32 targetSlotIndex, s32 recoveryPower, s32 recoveryMode);
 
-s32 func_8009D420(s32, s32);
+void QueueBattleEnemyLevelChangeMessage(s32 newLevel, s32 previousLevel, s32 isLevelIncrease, s32 targetSlotIndex);
 
-s32 func_8009D474(s32, s32);
+s32 TryChangeBattleEnemyLevel(s32 unusedActorSlotIndex, s32 targetSlotIndex, s32 levelMultiplier,
+                              s32 isLevelIncrease);
 
-s32 func_8009D508(s32, s32);
+s32 RollBattleRandomRewardItemId(void);
 
-s32 func_8009D594(s32, s32);
+s32 QueueBattleRandomItemReward(void);
 
-void func_8009D68C(void);
+s32 MarkBattleMoogleDanceHealingPending(s32, s32);
 
-s32 func_8009D6C4(s32, s32, s32, s32);
+void ApplyPendingBattleMoogleDanceHealing(s32);
 
-s32 func_8009D7D8(s32, s32, s32, u32);
+s32 PrepareBattleCardCommand(s32 targetSlotIndex);
 
-s32 func_8009DCCC(s32, s32, s32);
+void ApplyBattleCardCommandResult(s32 unusedActorSlotIndex, s32 targetSlotIndex);
 
-void func_8009DD2C(s32, s32, u16, s32);
+s32 TrySelectBattleDevourEntry(s32 targetSlotIndex);
 
-s32 func_8009DEF0(s32, s32, s32, s32);
+s32 ResolveBattleDevourAttempt(s32 attackerSlotIndex, s32 targetSlotIndex, s32 unusedAttackPower);
 
-s32 func_8009E110(s32, s32, s32, s32);
+void ApplyBattleDevourStatBonuses(s32 partySlotIndex, s32 devourEntryIndex);
 
-s32 func_8009E33C(s32, s32, s32);
+s32 ApplyBattleDevourHpEffect(s32 actorSlotIndex, s32 recipientSlotIndex);
 
-s32 func_8009E418(s32, s32, s32);
+s32 GetBattleEnemyDrawQuantityPenalty(s32 entitySlotIndex, s32 magicId);
 
-s32 func_8009E528(s32, s32, s32);
+s32 GetBattleMagicDrawResistance(s32 magicId);
 
-void func_8009E5C0(s32, s32, s32, s32);
+s32 RollBattleDrawQuantity(s32 actorSlotIndex, s32 targetSlotIndex, s32 magicId);
 
-s32 func_8009E684(s32, s32, s32, s32);
+void FinalizeBattleTargetHitAnimation(void);
 
-s32 func_8009E7B0(void);
+s32 IsBattleGunbladeTriggerTimingSuccessful(s32 triggerTiming);
 
-s32 func_8009E95C(void);
+void ResolveBattleActionHitForTarget(s32 targetSlotIndex);
 
-s32 func_8009EA08(s32, s32);
+void StoreBattlePartyMemberStatusFlags(s32, u16, s32);
 
-void func_8009EAEC(s32);
-
-s32 func_8009ED2C(s32);
-
-void func_8009EE44(s32, s32);
-
-s32 func_8009EF64(s32);
-
-s32 func_8009F040(s32, s32, s32);
-
-void func_8009F168(s32, s32);
-
-s32 func_8009F23C(s32, s32);
-
-s32 func_8009F350(s32);
-
-s32 func_8009F3F8(s32);
-
-s32 func_8009F428(s32);
-
-s32 func_8009F46C(s32);
-
-s32 func_8009F4BC(s32);
-
-s32 func_8009F52C(s32);
-
-void func_8009F570(s32);
-
-void func_8009F5B4(s32);
-
-s32 func_8009F65C(s32, s32);
-
-s32 func_8009F6F4(s32);
-
-s32 func_8009F718(s32, s32, s32);
-
-void func_8009F824(void);
-
-s32 func_8009F930(s32, s32, s32, s32);
-
-void func_8009FCF4(u8);
-
-s32 func_8009FD28(s32, s32);
-
-s32 func_8009FDD4(s32);
-
-s32 func_8009FDE0(s32, s32);
-
-void func_8009FE14(s32);
-
-s32 func_800A085C(void);
-
-u8 func_800A08C0(void);
-
-void func_800A08E0(s32, s32);
-
-void func_800A0978(s32);
-
-void func_800A09D0(s32);
-
-void func_800A184C(s32, u16, s32);
-
-void func_800A1888(s32);
+void RefreshBattlePartyCommandsForSilence(s32);
 
 #endif /* BC_OBJECT2_H */

@@ -1,217 +1,226 @@
 #ifndef BC_OBJECT4_H
 #define BC_OBJECT4_H
 
+#include "battle.h"
+#include "common.h"
 
-void func_800A6184(s32, s32, s32, u16);
+enum {
+    BATTLE_AI_TARGET_GROUP_PARTY = 200,
+    BATTLE_AI_TARGET_GROUP_ENEMIES = 201
+};
 
-void func_800A61CC(s32, s32, s32, s32, s32, u16);
+enum {
+    BATTLE_AI_TARGET_FILTER_MALE = 200,
+    BATTLE_AI_TARGET_FILTER_FEMALE = 201,
+    BATTLE_AI_TARGET_FILTER_HIGHEST_CURRENT_HP = 203,
+    BATTLE_AI_TARGET_FILTER_LOWEST_CURRENT_HP = 204,
+    BATTLE_AI_TARGET_FILTER_HIGHEST_STAT_BASE = 205,
+    BATTLE_AI_TARGET_FILTER_LOWEST_STAT_BASE = 213,
+    BATTLE_AI_TARGET_FILTER_LOWEST_STAT_LAST = 220,
+    BATTLE_AI_TARGET_FILTER_HIGHEST_ELEMENTAL_DEFENSE_BASE = 221,
+    BATTLE_AI_TARGET_FILTER_LOWEST_ELEMENTAL_DEFENSE_BASE = 229,
+    BATTLE_AI_TARGET_FILTER_LOWEST_ELEMENTAL_DEFENSE_LAST = 236
+};
 
-void func_800A6218(s32);
+enum {
+    BATTLE_UI_COMMAND_PARTY_MEMBER_READY = 0x11,
+    BATTLE_UI_COMMAND_PARTY_MEMBER_NOT_READY = 0x12,
+    BATTLE_UI_COMMAND_ENABLE_TASKS = 0x40,
+    BATTLE_UI_COMMAND_DISABLE_TASKS = 0x41,
+    BATTLE_UI_COMMAND_REQUEST_HUD_DISPLAY = 0x50,
+    BATTLE_UI_COMMAND_PRIORITY_DEFAULT = 0x80
+};
 
-void func_800A6288(s32, s32, s32, s32);
+enum {
+    IRVINE_SHOT_ACTION_FIRE = 0,
+    IRVINE_SHOT_ACTION_FINISH = 1
+};
 
-void func_800A62B0(void);
+extern s32 g_battleAiTargetComparisonFirstSlot;
+extern s32 g_battleAiTargetComparisonEndSlot; /* Exclusive upper bound. */
 
-void func_800A62DC(s32, s32, s32, s32);
+s32 GetBattleInventoryItemCount(s32 itemId);
 
-s32 func_800A62FC(void);
+void PrepareBattleGfAction(s32 partySlotIndex, s32 commandId, s32 gfId, u16 targetMask);
 
-void func_800A6310(u8);
+void PrepareBattlePrimaryPendingAction(s32 partySlotIndex, s32 commandId, s32 abilityId, s32 commandParameter,
+                                       s32 secondaryAbilityId, u16 targetMask);
 
-void func_800A63C0(s16, s16, s16, s16);
+void RequestBattleEntityTurn(s32 entitySlotIndex);
 
-void func_800A63DC(void);
+void QueueBattlePartyMemberNotReady(s32 entitySlotIndex);
 
-void func_800A64E4(s32, u16);
+void QueueBattleUiTaskDisable(void);
 
-void func_800A6574(u8);
+union BattleActionQueueArguments;
+union BattleActionQueueArguments *EnqueueBattleUiCommand(s32 partySlotIndex, s32 commandId, s32 priority, u32 commandData);
 
-void func_800A6588(void);
+void QueueBattleUiCommand(s32 entitySlotIndex, s32 commandId, s32 priority, s32 commandData);
 
-void func_800A65B0(void);
+s32 IsBattleAtbUpdateActive(void);
 
-void func_800A66D0(s32);
+void FinalizeBattleGfSummonResults(u16 boostPercent);
 
-void func_800A6724(void);
+void SetBattleGunbladeTriggerResult(s16 completedTriggerCount, s16 triggerCount, s16 triggerTiming, s16 nominalEndTiming);
 
-void func_800A6780(s32);
+void ResolvePendingBattleGunbladeTriggerHit(void);
 
-void func_800A67FC(s32);
+void QueueIrvineShotAction(s32 action, u16 targetMask);
 
-void func_800A68AC(s32);
+void SetPendingDuelSequence(u8 sequenceIndex);
 
-void func_800A69BC(void);
+void FinishBattleDuelSequence(void);
 
-void func_800A6A58(void);
+void ProcessPendingDuelSequence(void);
 
-void func_800A6A88(void);
+void ActivateBattleFormationSlotIfMasked(s32 formationSlotIndex);
 
-void func_800A6AB0(void);
+void RefreshBattleFormationSlotActivity(void);
 
-void func_800A6AE0(void);
+void QueueBattleOpeningFormationNotice(void);
 
-s32 func_800A6B08(void);
+void InitializeBattleOpeningFormation(void);
 
-s32 func_800A6B6C(s32, s32);
+s32 CalculateAverageBattlePartyLevel(void);
 
-s32 func_800A6BD0(s32);
+s32 RollBattlePartyScaledEnemyLevel(void);
 
-s32 func_800A6C34(void);
+s32 RollBattleEnemyLevelCappedAt65(void);
 
-void func_800A6D30(void);
+s32 RollBattleEnemyLevelModuloScaledLevel(void);
 
-s32 func_800A6DD8(void);
+s32 RollBattleRandomEnemyLevel(void);
 
-s32 func_800A6E2C(void);
+s32 ApplyBattleEnemyLevelBonus(s32);
 
-s32 func_800A6EBC(void);
+s32 ApplyBattleEnemyLevelLimit(s32);
 
-s32 func_800A6F64(void);
+s32 DecodeBattleEnemyLevelSpec(s32);
 
-s32 func_800A6FB8(void);
+s32 ResolveBattleEnemyLevel(s32 levelSpec);
 
-s32 func_800A700C(s32);
+void ResetBattleEntityAiTracking(BattleEntity *entity);
 
-s32 func_800A703C(s32);
+void ClearBattleEntityLocalAiVariables(BattleEntity *entity);
 
-s32 func_800A7080(s32);
+void CopyBattlePartyCombatStatsToEntity(s32 partySlotIndex);
 
-s32 func_800A7154(s32);
+void InitializeBattlePartyEntity(s32 partySlotIndex);
 
-void func_800A7188(BattleEntity*);
+s32 IsBattleMagicKnown(s32);
 
-void func_800A71A0(BattleEntity*);
+void MarkBattleMagicKnown(s32);
 
-void func_800A71C0(s32);
+void MarkBattlePartyStockedMagicKnown(void);
 
-void func_800A7518(s32);
+void InitializeBattleParty(void);
 
-s32 func_800A774C(s32);
+void SyncBattlePartyCurrentHp(void);
 
-void func_800A779C(s32);
+void RefreshBattlePartyAndDrawOptions(void);
 
-void func_800A77E8(void);
+u8 GetBattlePartyWeaponTier(s32 partySlotIndex);
 
-void func_800A7884(void);
+u8 GetBattlePartyModelVariant(s32 partySlotIndex);
 
-void func_800A7934(void);
+s32 GetBattleEnemyCameraScriptFlags(s32 entitySlotIndex);
 
-void func_800A79A0(void);
+s32 GetBattleEnemyDeathAiScriptFirstOpcode(s32 entitySlotIndex);
 
-u8 func_800A7A44(s32);
+void InitializeBattleFormationEnemies(void);
 
-u8 func_800A7A8C(s32);
+void SetBattleEnemyLevelTier(s32 entitySlotIndex, s32 enemyLevel);
 
-u8 func_800A7AB8(s32);
+s32 CalculateBattleEnemyMaxHp(s32 enemyLevel, BattleEntityData *enemyData);
 
-s32 func_800A7AF4(s32);
+s32 CalculateBattleEnemyBaseStat(s32 enemyLevel, BattleEntityData *enemyData, s32 statIndex);
 
-void func_800A7B48(void);
+u8 GetBattleEnemyStatusResistance(BattleEntityData *enemyData, s32 statusIndex);
 
-void func_800A7C64(s32, s32);
+s32 GetBattleEnemyElementDefense(BattleEntityData *enemyData, s32 elementIndex);
 
-s32 func_800A7CEC(s32, BattleEntityData*);
+void InitializeBattleEnemyEntity(s32 entitySlotIndex, s32 levelSpec, s32 modelId);
 
-s32 func_800A7D8C(s32, BattleEntityData*, s32);
+s32 CalculateBattleEnemyModifiedStat(BattleEnemyRuntimeEntry *enemyEntry, BattleEntityData *enemyData, BattleEntity *entity, s32 statIndex);
 
-u8 func_800A7EE0(BattleEntityData*, s32);
+void RecalculateBattleEnemyStats(s32 entitySlotIndex);
 
-s32 func_800A7FB4(BattleEntityData*, s32);
+void RefreshBattleEnemyLevelStats(s32 entitySlotIndex);
 
-void func_800A7FD0(s32, s32, s32);
+void ClearBattleEntitySlot(s32 entitySlotIndex);
 
-s32 func_800A82A0(BattleAnimSubEntry*, BattleEntityData*, BattleEntity*, s32);
+void ClearAllBattleEntitySlots(void);
 
-void func_800A8320(s32);
+void RefreshBattleItemMenuTargeting(void);
 
-void func_800A8430(s32);
+void PopulateBattleItemMenu(void);
 
-void func_800A84CC(s32);
+void ClearBattleActionQueue(s32 queueIndex);
 
-void func_800A853C(void);
+void PopulateBattleEnemyDrawOptions(void);
 
-void func_800A8578(void);
+void ClearBattleEnemyDrawOptionFlags(s32 enemySlotIndex);
 
-void func_800A864C(void);
+s32 IsBattleMagicStockUnavailable(s32 partySlotIndex, s32 magicId);
 
-void func_800A86F0(s32);
+void SetBattleCastCountChoice(BattleCharData *character, s32 choiceIndex, u8 commandId, s32 inheritMagicCommandFlags);
 
-void func_800A8794(void);
+s32 BuildBattleSingleOrDoubleCastChoices(s32 partySlotIndex);
 
-void func_800A890C(s32);
+s32 BuildBattleMulticastStatusChoices(s32 partySlotIndex);
 
-void func_800A8948(void);
+void RefreshBattleDrawJunctionMarkers(s32 partySlotIndex, s32 sourceSlotIndex);
 
-s32 func_800A89B8(s32, s32);
+void BuildBattleDrawStockAndCastChoices(s32 partySlotIndex, s32 magicOrGfId);
 
-void func_800A8A48(BattleCharData*, s32, u8, s32);
+s32 BuildSelphieSlotsMenuEntries(BattleCharData *character);
 
-s32 func_800A8AFC(s32);
+void RollSelphieSlotsSpellAndCastCount(u8 *spellId, u8 *castCount);
 
-s32 func_800A8B7C(s32);
+s32 BuildBattleLimitBreakMenuEntries(s32 partySlotIndex);
 
-void func_800A8CA4(s32, s32);
+void ClearBattleExperienceRewards(void);
 
-void func_800A8D7C(s32, s32);
+void ClearBattleRewards(void);
 
-void func_800A8E90(BattleCharData*, s32);
+s32 IsItemInBattleMenu(s32 itemId);
 
-s32 func_800A8EFC(BattleCharData*);
+void UseBattleAutoPotionItem(s32 actorSlotIndex, s32 itemId);
 
-void func_800A8F98(BattleCharData*, s32, s32);
+void TryUseBattleAutoPotion(s32 actorSlotIndex);
 
-s32 func_800A8FDC(BattleCharData*);
+u16 ResolveBattleNonJunctionableGfAttackTargetMask(s32 attackId);
 
-s32 func_800A9064(BattleCharData*);
+u8 *ResolveBattleAiMessage(u16 messageOffset, u8 *messageData);
 
-void func_800A9084(u8*, u8*); 
+s32 GetBattleRandomBelow(s32 exclusiveUpperBound);
 
-s32 func_800A9240(s32);
+void ClearSharedBattleAiVariables(void);
 
-s32 func_800A9370(s32);
+s32 GetBattleEntitySlotMask(s32 entitySlotIndex);
 
-void func_800A9490(void);
+s32 SelectRandomBattlePartyTargetMask(void);
 
-void func_800A94E0(void);
+s32 SelectRandomBattleEnemyTargetMask(void);
 
-s32 func_800A9568(s32);
+s32 GetBattleLastAttackerTargetMask(s32);
 
-void func_800A95A0(s32, s32);
+void InvertBattleAiTargetEligibility(void);
 
-void func_800A960C(s32);
+void SetBattleAiTargetEligibilityByGender(s32 genderFilter);
 
-u16 func_800A972C(s32);
+void SetBattleAiTargetEligibilityByStatus(s32 statusBitIndex);
 
-u8* func_800A9784(u16, s32);
+void SetBattleAiTargetComparisonRange(s32);
 
-s32 func_800A97A4(s32);
+void SetBattleAiTargetEligibilityByExtremeStat(s32, s32);
 
-void func_800A97D4(void);
+void SetBattleAiTargetEligibilityByExtremeElementalDefense(s32, s32);
 
-u16 func_800A97FC(s32);
+void SetBattleAiTargetEligibilityByExtremeCurrentHp(s32, s32);
 
-u16 func_800A980C(void);
+void ExcludeInactiveBattleAiTargets(void);
 
-u16 func_800A9888(void);
-
-u16 func_800A9904(s32);
-
-void func_800A9938(void);
-
-void func_800A9970(s32);
-
-void func_800A99E8(s32);
-
-void func_800A9A6C(s32);
-
-void func_800A9AC0(s32, s32);
-
-void func_800A9C68(s32, s32);
-
-void func_800A9E08(s32, s32);
-
-void func_800A9F98(void);
-
-void func_800A9FDC(void);
+void ExcludeInactiveOrKnockedOutBattleAiTargets(void);
 
 #endif /* BC_OBJECT4_H */

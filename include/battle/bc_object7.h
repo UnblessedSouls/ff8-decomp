@@ -1,57 +1,70 @@
 #ifndef BC_OBJECT7_H
 #define BC_OBJECT7_H
 
+enum {
+    BATTLE_ITEM_MENU_ADD = 0,
+    BATTLE_ITEM_MENU_CONSUME = 1,
+    BATTLE_ITEM_MENU_QUANTITY_LIMIT = 100
+};
 
-void func_800AF254(void);
+void FinalizeBattleAndSelectReturnMode(void);
 
-s32 func_800AF358(s32, s32, s32);
+enum {
+    BATTLE_MAGIC_STOCK_INCREASE = 0,
+    BATTLE_MAGIC_STOCK_DECREASE = 1,
+    BATTLE_MAGIC_STOCK_LIMIT = 100,
+    BATTLE_MAGIC_STOCK_AT_CAPACITY = 1,
+    BATTLE_MAGIC_STOCK_EMPTY = 0xFF
+};
 
-s32 func_800AF4BC(s32, s32);
+s32 AdjustBattleMagicStock(s32 partySlotIndex, s32 magicId, s32 adjustment);
 
-void func_800AF5E0(s32, s32, ItemSlot*);
+s32 AdjustBattleItemMenuCount(s32 itemId, s32 consumeItem);
 
-void func_800AF654(void);
+void SetBattleInventoryItemCount(s32 itemId, s32 quantity, ItemSlot* inventory);
 
-void func_800AF6BC(s32);
+void SyncBattleItemMenuToInventory(void);
 
-void func_800AF740(void);
+void SyncBattlePartyMemberHpAndStatus(s32 partySlotIndex);
 
-void func_800AF7C4(void);
+void SyncBattlePartyAndInventoryAfterBattle(void);
 
-void func_800AF8A4(s32);
+void SyncBattlePartyMagicAndJunctions(void);
 
-s32 func_800AF918(s32, u8*);
+void ResetBattleEntityAtbAndTurnRequests(s32 entitySlotIndex);
 
-s32 func_800AF988(s32);
+s32 ListBattlePartyMemberJunctionedGfs(s32 partySlotIndex, u8 *gfIds);
 
-u32 func_800AF9C4(u16);
+s32 GetBattleEntityApReward(s32 entitySlotIndex);
 
-u16 func_800AF9E8(s32, s32);
+u32 ClampBattleExperienceReward(u16 experience);
 
-u16 func_800AFA64(s32);
+u16 CalculateBattleKillBonusExp(s32 defeatedSlotIndex, s32 recipientLevel);
 
-// func_800AFB5C
+u16 CalculateBattleSharedExp(s32 targetSlotIndex);
 
-void func_800AFD0C(void);
+void AccumulateBattleExpApAndGfKills(s32 actorSlotIndex, s32 targetSlotIndex, s32 commandId, s32 gfEntityId);
 
-u8* func_800AFF30(s32);
+void FinalizeBattleExpAndApRewards(void);
 
-u8* func_800AFF70(s32);
+u8* GetBattleNonJunctionableGfAttackName(s32);
 
-u8* func_800AFFB4(s32);
+u8* GetBattleJunctionableGfAttackName(s32);
 
-void func_800AFFF4(void);
+u8* GetBattleEnemyAttackName(s32);
 
-void func_800B0014(void);
+u8 *GetBattleHiddenDrawText(void);
 
-void func_800B0034(void);
+u8 *GetBattleEnemyGroupTargetHelpText(void);
 
-void func_800B0054(void);
+u8 *GetBattlePartyGroupTargetHelpText(void);
 
-BattleEntityData* func_800B0074(s32);
+u8 *GetBattleBothSidesTargetHelpText(void);
 
-void func_800B00A8(void);
+BattleEntityData* GetBattleEntityData(s32 entitySlotIndex);
 
-void func_800B00C8(void);
+u8 *GetBattleDrawStockUnavailableText(void);
+
+u8 *GetBattleDrawNoOptionsText(void);
 
 #endif /* BC_OBJECT7_H */

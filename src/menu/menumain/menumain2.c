@@ -511,7 +511,7 @@ void *func_801F0AC8(void *ot, void *prim) {
         color = 0x64000000 | (tmp << 16) | (tmp << 8) | tmp;
         if (entry->code >= 0) {
             s32 offset = (entry->code >> 2) << 2;
-            prim = drawIcon(ot + offset, prim, ICON_CHOICE_CURSOR, entry->x, entry->y, color);
+            prim = DrawIcon(ot + offset, prim, ICON_CHOICE_CURSOR, entry->x, entry->y, color);
         }
     }
     D_801FAA1E = 0;
@@ -753,7 +753,7 @@ void *func_801F0FEC(void *ot, void *prim, s32 x, s32 y, u8 *iconIds, u32 clutFla
             setAddrFast(ot, next);
             iconId = *iconIds++;
             iconId = func_8002C734(iconId);
-            prim = drawIcon(ot, prim, iconId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+            prim = DrawIcon(ot, prim, iconId, x, y, g_menuTint[MENU_TINT_NORMAL]);
             x += getIconWidth(iconId);
             x++;
 

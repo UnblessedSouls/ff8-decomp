@@ -82,15 +82,15 @@ extern u8 *D_801C5908;
 
 /** @brief Root entity pool: 2 entries of 0x64. */
 extern s32 D_801C5910;
-extern s32 D_801C59E0;
+extern struct BattleTaskPool D_801C59E0;
 
 /** @brief Script entity pool: 4 entries of 0x58. */
 extern s32 D_801C59F0;
-extern s32 D_801C5B50;
+extern struct BattleTaskPool D_801C5B50;
 
 /** @brief Child entity pool: 0x12C entries of 0x6C. */
 extern s32 D_801C5B60;
-extern s32 D_801CD9F0;
+extern struct BattleTaskPool D_801CD9F0;
 
 /** @brief Render state for the effect's own model. */
 extern EffectRenderPart D_801CDA00;
@@ -100,11 +100,11 @@ extern EffectRender D_801D3800;
 
 /** @brief Spark pool: 0x64 entries of 0x5C. */
 extern s32 D_801D3900;
-extern s32 D_801D5CF0;
+extern struct BattleTaskPool D_801D5CF0;
 
 /** @} */
 
 /** @brief Advance one effect script by a single frame. */
-s32 func_801A4434(EffectEntity *entity);
+s32 func_801A4434(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_001_H */

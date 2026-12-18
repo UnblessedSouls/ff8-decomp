@@ -106,45 +106,45 @@ typedef struct {
 
 /** @brief Battle command IDs, indexing Kernel.battleCommands. */
 enum BattleCommandId {
-    BATTLE_CMD_NONE = 0,
-    BATTLE_CMD_ATTACK = 1,
-    BATTLE_CMD_MAGIC = 2,
-    BATTLE_CMD_GF = 3,
-    BATTLE_CMD_ITEM = 4,
-    BATTLE_CMD_RENZOKUKEN = 5,
-    BATTLE_CMD_DRAW = 6,
-    BATTLE_CMD_DEVOUR = 7,
-    BATTLE_CMD_UNK8 = 8,
-    BATTLE_CMD_CAST = 9,
-    BATTLE_CMD_STOCK = 10,
-    BATTLE_CMD_DUEL = 11,
-    BATTLE_CMD_MUG = 12,
-    BATTLE_CMD_UNK13 = 13,
-    BATTLE_CMD_SHOT = 14,
-    BATTLE_CMD_BLUE_MAGIC = 15,
-    BATTLE_CMD_SLOT = 16,
-    BATTLE_CMD_FIRE_CROSS = 17,
-    BATTLE_CMD_SORCERY = 18,
-    BATTLE_CMD_COMBINE = 19,
-    BATTLE_CMD_LIMIT_20 = 20,
-    BATTLE_CMD_LIMIT_21 = 21,
-    BATTLE_CMD_LIMIT_22 = 22,
-    BATTLE_CMD_DEFEND = 23,
-    BATTLE_CMD_MAD_RUSH = 24,
-    BATTLE_CMD_TREATMENT = 25,
-    BATTLE_CMD_RECOVER = 26,
-    BATTLE_CMD_REVIVE = 27,
-    BATTLE_CMD_DARKSIDE = 28,
-    BATTLE_CMD_CARD = 29,
-    BATTLE_CMD_DOOM = 30,
-    BATTLE_CMD_KAMIKAZE = 31,
-    BATTLE_CMD_ABSORB = 32,
-    BATTLE_CMD_LV_DOWN = 33,
-    BATTLE_CMD_LV_UP = 34,
-    BATTLE_CMD_SINGLE = 35,
-    BATTLE_CMD_DOUBLE = 36,
-    BATTLE_CMD_TRIPLE = 37,
-    BATTLE_CMD_MINIMOG = 38
+    BATTLE_COMMAND_NONE = 0,
+    BATTLE_COMMAND_ATTACK = 1,
+    BATTLE_COMMAND_MAGIC = 2,
+    BATTLE_COMMAND_GF = 3,
+    BATTLE_COMMAND_ITEM = 4,
+    BATTLE_COMMAND_RENZOKUKEN = 5,
+    BATTLE_COMMAND_DRAW = 6,
+    BATTLE_COMMAND_DEVOUR = 7,
+    BATTLE_COMMAND_ENEMY_ATTACK = 8,
+    BATTLE_COMMAND_CAST = 9,
+    BATTLE_COMMAND_STOCK = 10,
+    BATTLE_COMMAND_DUEL = 11,
+    BATTLE_COMMAND_MUG = 12,
+    BATTLE_COMMAND_DOUBLE_ITEM = 13,
+    BATTLE_COMMAND_SHOT = 14,
+    BATTLE_COMMAND_BLUE_MAGIC = 15,
+    BATTLE_COMMAND_SLOT = 16,
+    BATTLE_COMMAND_FIRE_CROSS = 17,
+    BATTLE_COMMAND_SORCERY = 18,
+    BATTLE_COMMAND_COMBINE = 19,
+    BATTLE_COMMAND_DESPERADO = 20,
+    BATTLE_COMMAND_BLOOD_PAIN = 21,
+    BATTLE_COMMAND_MASSIVE_ANCHOR = 22,
+    BATTLE_COMMAND_DEFEND = 23,
+    BATTLE_COMMAND_MAD_RUSH = 24,
+    BATTLE_COMMAND_TREATMENT = 25,
+    BATTLE_COMMAND_RECOVER = 26,
+    BATTLE_COMMAND_REVIVE = 27,
+    BATTLE_COMMAND_DARKSIDE = 28,
+    BATTLE_COMMAND_CARD = 29,
+    BATTLE_COMMAND_DOOM = 30,
+    BATTLE_COMMAND_KAMIKAZE = 31,
+    BATTLE_COMMAND_ABSORB = 32,
+    BATTLE_COMMAND_LV_DOWN = 33,
+    BATTLE_COMMAND_LV_UP = 34,
+    BATTLE_COMMAND_SINGLE = 35,
+    BATTLE_COMMAND_DOUBLE = 36,
+    BATTLE_COMMAND_TRIPLE = 37,
+    BATTLE_COMMAND_MINIMOG = 38
 };
 
 /** @brief Magic entry (60 bytes). */
@@ -234,7 +234,8 @@ typedef struct {
     u8 statusAccuracy;     /**< +0x1B */
     GfAbilitySlot abilities[GF_ABILITY_SLOT_COUNT]; /**< +0x1C..+0x6F */
     u8 gfCompatibility[16]; /**< +0x70: Compatibility change per junctionable GF. */
-    u8 pad80[2];           /**< +0x80..+0x81: Unknown. */
+    u8 boostStartDelayUnits;    /**< +0x80: Pre-Boost delay in 15-frame units. */
+    u8 boostDurationUnits; /**< +0x81: Boost duration in 15-frame units. */
     u8 powerModifier;      /**< +0x82 */
     u8 levelModifier;      /**< +0x83 */
 } JunctionableGfEntry; /* 132 bytes */
@@ -288,7 +289,7 @@ typedef struct {
     u16 animation;         /**< +0x04: Attack animation. */
     u8 attackType;         /**< +0x06 */
     u8 power;              /**< +0x07 */
-    u8 category;           /**< +0x08 */
+    u8 statusWindowFlags;  /**< +0x08 */
     u8 targetInfo;         /**< +0x09 */
     u8 attackFlags;        /**< +0x0A: Attack flags; in menus 0x80 = usable in battle. */
     u8 hitAnimation;       /**< +0x0B: The target's hit reaction animation. */
@@ -515,8 +516,8 @@ typedef struct {
 
 /** @brief Duel start and timer for one crisis level (2 bytes). */
 typedef struct {
-    u8 startSequence;      /**< +0x00: First DuelSequence node. */
-    u8 timer;              /**< +0x01 */
+    u8 timerUnits;         /**< +0x00: Four frames per unit. */
+    u8 startSequence;      /**< +0x01: First DuelSequence node. */
 } DuelCrisisLevel; /* 2 bytes */
 
 /** @brief Miscellaneous battle settings (0x3C bytes). */

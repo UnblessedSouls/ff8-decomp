@@ -6,6 +6,8 @@
 extern s32 isVibrating(void);
 extern s32 isVibrationPlaying(s32 cmd);
 extern void stopVibration(s32 id);
+extern u8 g_unpauseVibrationPattern[];
+
 extern s32 startVibration(u8 *data, s32 idx, s32 priority);
 extern void stepVibrations(void);
 extern void advanceVibrationClock(s32 delta);

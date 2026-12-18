@@ -468,7 +468,7 @@ static void drawDialogContents(s32 index, P_TAG *ot) {
             if (table != NULL) { /* the original tests the fixed table address */
                 colour = brightness / 32;
                 colour = SPRT_CODE | (colour << 16) | (colour << 8) | colour;
-                area = drawIcon(ot, area, ICON_CHOICE_CURSOR, DIALOG_CURSOR_X, y, colour);
+                area = (DR_AREA *)DrawIcon(ot, (u8 *)area, ICON_CHOICE_CURSOR, DIALOG_CURSOR_X, y, colour);
             }
             SetDrawArea(area, &ent->clipBound.rect);
             addPrimFast(ot, area);
@@ -1159,9 +1159,9 @@ static void *renderDialogEntity(void *ot, BattleDisplayEntity *entity, void *pkt
         setAddrFast(ot, head);
         n = entry->ctrl.bits.cornerIcon;
         if (n != 0) {
-            p = drawIcon(ot, p, n, entry->rect.x, entry->rect.y, colour);
+            p = (DR_AREA *)DrawIcon(ot, (u8 *)p, n, entry->rect.x, entry->rect.y, colour);
         }
-        p = func_8002B898(ot, p, &entity->boundRect, colour);
+        p = DrawWindowFrame(ot, p, &entity->boundRect, colour);
         if (ent->entityType & BATTLE_ENTITY_SEMI_TRANS) {
             colour >>= 1;
             colour &= RGB_HALF_MASK;

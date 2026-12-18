@@ -439,27 +439,27 @@ void resetTriadMenuState(void) {
 void drawMenuPrim(s32 mode, SubstateSlot *slot) {
     switch (mode) {
     case TT_SUBSTATE_HAND_P0:
-        g_primCursor = drawIcon(&g_otBase[4], g_primCursor,
+        g_primCursor = DrawIcon((P_TAG *)&g_otBase[4], g_primCursor,
                                     ICON_CHOICE_CURSOR_LEFT, 0x58,
                                     (slot->field2 << 5) + 0x30, 0x808080);
         break;
     case TT_SUBSTATE_HAND_P1:
-        g_primCursor = drawIcon(&g_otBase[4], g_primCursor,
+        g_primCursor = DrawIcon((P_TAG *)&g_otBase[4], g_primCursor,
                                     ICON_CHOICE_CURSOR, 0x110,
                                     (slot->field2 << 5) + 0x30, 0x808080);
         break;
     case TT_SUBSTATE_BOARD:
-        g_primCursor = drawIcon(&g_otBase[4], g_primCursor,
+        g_primCursor = DrawIcon((P_TAG *)&g_otBase[4], g_primCursor,
                                     ICON_CHOICE_CURSOR, (slot->field0 << 6) + 0x68,
                                     (slot->field2 << 6) | 0x30, 0x808080);
         break;
     case TT_SUBSTATE_CONFIG_A:
-        g_primCursor = drawIcon(&g_otBase[4], g_primCursor,
+        g_primCursor = DrawIcon((P_TAG *)&g_otBase[4], g_primCursor,
                                     ICON_CHOICE_CURSOR, (slot->field0 << 6) + 0x28,
                                     0x4C, 0x808080);
         break;
     case TT_SUBSTATE_CONFIG_B:
-        g_primCursor = drawIcon(&g_otBase[4], g_primCursor,
+        g_primCursor = DrawIcon((P_TAG *)&g_otBase[4], g_primCursor,
                                     ICON_CHOICE_CURSOR, (slot->field0 << 6) + 0x28,
                                     0x94, 0x808080);
         break;
@@ -1075,8 +1075,8 @@ void resetTriadBoard(void) {
     if (g_tripleTriadRules & TT_RULE_ELEMENTAL) {
         for (row = 1; row < 4; row++) {
             for (col = 1; col < 4; col++) {
-                if (func_80023D04() % 100 < 30) {
-                    g_tripleTriadBoard.cells[row][col].element = 1 << (func_80023D04() % 8);
+                if (NextSharedRandom15Bit() % 100 < 30) {
+                    g_tripleTriadBoard.cells[row][col].element = 1 << (NextSharedRandom15Bit() % 8);
                 }
             }
         }
@@ -1536,7 +1536,7 @@ s32 evaluateBoard(TripleTriadBoard *board, s32 player) {
     }
 
     if (g_evalRandomRange != 0) {
-        return score + func_80023D04() % (g_evalRandomRange + 1);
+        return score + NextSharedRandom15Bit() % (g_evalRandomRange + 1);
     }
 
     return score;
@@ -1960,8 +1960,8 @@ u8 *spawnAiTurn(s32 seat) {
         for (i = 0; i < 5; i++) {
             s32 r1, r2, divisor;
             g_tripleTriadPlayerHands[opp].cards[i].entityIdx = -1;
-            r1 = func_80023D04();
-            r2 = func_80023D04();
+            r1 = NextSharedRandom15Bit();
+            r2 = NextSharedRandom15Bit();
             divisor = D_801A2C48[seat][i] / 11 + 1;
             g_tripleTriadPlayerHands[opp].cards[i].id = (r1 % divisor) * 11 + r2 % 11;
         }

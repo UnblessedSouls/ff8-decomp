@@ -27,7 +27,8 @@ typedef struct {
 
 /** @brief The entity of the script that tints the screen. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0x24];   /**< The @ref EffectEntity the engine steps. */
+    /* 0x00 */ BattleTaskHeader header;
+    /* 0x0C */ u8 pad00C[0x18];
     /* 0x24 */ s16 frame;         /**< Frames the script has run. */
     /* 0x26 */ u16 flags;         /**< See @c EFFECT_FLAG_*. */
     /* 0x28 */ u8 wait;           /**< Live children. */
@@ -43,6 +44,6 @@ typedef struct {
 /**
  * @brief Play one step of the screen tint and lay four quads over the frame.
  */
-s32 effectTintPlay(EffectTintScript *script);
+s32 effectTintPlay(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_LIB_TINT_H */

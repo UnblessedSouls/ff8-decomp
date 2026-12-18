@@ -23,12 +23,12 @@ static void func_801A54D4(EffectEntity *entity);
 static void func_801A55C0(EffectEntity *entity);
 static void func_801A5620(EffectEntity *entity);
 static void func_801A56A8(EffectEntity *entity);
-static s32 func_801A56B0(EffectEntity *entity);
+static s32 func_801A56B0(BattleTaskHeader *taskHeader);
 static void func_801A5778(EffectEntity *entity);
 static void func_801A581C(EffectEntity *entity);
 static void func_801A5884(EffectEntity *entity);
 static void func_801A58CC(EffectEntity *entity);
-static s32 func_801A58D4(EffectEntity *entity);
+static s32 func_801A58D4(BattleTaskHeader *taskHeader);
 static void func_801A5AE8(EffectEntity *entity);
 static void func_801A5BD4(EffectEntity *entity);
 static void func_801A5C1C(EffectEntity *entity);
@@ -69,20 +69,20 @@ static void func_801A5334(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-s32 func_801A533C(EffectEntity *entity) {
+s32 func_801A533C(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[3] = { func_801A527C, func_801A52D8, func_801A5334 };
 
-    handlers[entity->pc](entity);
-    if (entity->pos.vy > 0) {
-        entity->flags |= EFFECT_FLAG_STOP | EFFECT_FLAG_DONE;
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    if (GetEffectTaskEntity(taskHeader)->pos.vy > 0) {
+        GetEffectTaskEntity(taskHeader)->flags |= EFFECT_FLAG_STOP | EFFECT_FLAG_DONE;
     }
-    effectDrawSprite(entity);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    effectDrawSprite(GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -116,23 +116,23 @@ static void func_801A54D4(EffectEntity *entity) {
 }
 
 /** @brief Script dispatcher: the falling-mote script, drawn spun and tinted. */
-s32 func_801A54DC(EffectEntity *entity) {
+s32 func_801A54DC(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[3] = { func_801A5404, func_801A548C, func_801A54D4 };
     CVECTOR colour;
 
-    handlers[entity->pc](entity);
-    effectDrawSprite(entity);
-    entity->unk07A = (entity->unk07A + 0x40) & 0xFFF;
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    effectDrawSprite(GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk07A = (GetEffectTaskEntity(taskHeader)->unk07A + 0x40) & 0xFFF;
     colour.b = 0x30;
     colour.g = 0x30;
     colour.r = 0x30;
-    func_801A50D4(entity, entity->unk070, &colour, entity->unk07A, 0x2000);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    func_801A50D4(GetEffectTaskEntity(taskHeader), GetEffectTaskEntity(taskHeader)->unk070, &colour, GetEffectTaskEntity(taskHeader)->unk07A, 0x2000);
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -171,20 +171,20 @@ static void func_801A56A8(EffectEntity *entity) {
  * @return 2 once the script has stopped and its children have drained, 0 while
  *         it is still running.
  */
-static s32 func_801A56B0(EffectEntity *entity) {
+static s32 func_801A56B0(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[3] = { func_801A55C0, func_801A5620, func_801A56A8 };
 
-    handlers[entity->pc](entity);
-    if (entity->pos.vy > 0) {
-        entity->flags |= EFFECT_FLAG_STOP | EFFECT_FLAG_DONE;
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    if (GetEffectTaskEntity(taskHeader)->pos.vy > 0) {
+        GetEffectTaskEntity(taskHeader)->flags |= EFFECT_FLAG_STOP | EFFECT_FLAG_DONE;
     }
-    effectDrawSprite(entity);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    effectDrawSprite(GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -227,7 +227,8 @@ static void func_801A58CC(EffectEntity *entity) {
 }
 
 /** @brief Script dispatcher: an arc under gravity that trails motes behind it. */
-static s32 func_801A58D4(EffectEntity *entity) {
+static s32 func_801A58D4(BattleTaskHeader *taskHeader) {
+    EffectEntity *entity = (EffectEntity *)taskHeader;
     EffectHandler handlers[4] = { func_801A5778, func_801A581C, func_801A5884,
                                   func_801A58CC };
     EffectEntity *spark;
@@ -306,22 +307,22 @@ static void func_801A5C1C(EffectEntity *entity) {
 }
 
 /** @brief Script dispatcher: the rising-mote script, drawn tinted. */
-s32 func_801A5C24(EffectEntity *entity) {
+s32 func_801A5C24(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[3] = { func_801A5AE8, func_801A5BD4, func_801A5C1C };
     CVECTOR colour;
 
-    handlers[entity->pc](entity);
-    effectDrawSprite(entity);
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    effectDrawSprite(GetEffectTaskEntity(taskHeader));
     colour.b = 0x20;
     colour.g = 0x20;
     colour.r = 0x20;
-    func_801A4FE0(entity, entity->unk04C, &colour);
-    entity->unk024++;
-    if (entity->flags & EFFECT_FLAG_STOP) {
-        if (entity->wait != 0) {
+    func_801A4FE0(GetEffectTaskEntity(taskHeader), GetEffectTaskEntity(taskHeader)->unk04C, &colour);
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(entity);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;

@@ -222,7 +222,7 @@ typedef struct {
                                              actually validates. Field scripts could read it as M-memory
                                              @c 0x00..0x03 via @c PSHM_B, and it also watermarks the block in RAM
                                              and save dumps; which of those was intended is unknown. */
-    /* 0x04 */ u32 stepCounter;         /**< Total step delta accumulator, mirrored to @c g_battleConfig.unkC. */
+    /* 0x04 */ u32 stepCounter;         /**< Total step delta accumulator, mirrored to @c g_battleConfig.stepCount. */
     /* 0x08 */ s32 seedExpStepAcc;      /**< Step accumulator: fires the SeeD level-up tick at @c 0x6000. */
     /* 0x0C */ s32 hpRegenStepAcc;      /**< Step accumulator: fires HP regen ticks at @c 8. */
     /* 0x10 */ u16 seedExp;             /**< SeeD experience (clamped to [100, 3100]; level = exp/100). */
@@ -289,7 +289,7 @@ typedef struct {
     /* 0xF0 */ u8 fieldF0;              /**< Used by fe_object7 dispatch (purpose TBD). */
     /* 0xF1 */ u8 fieldF1;              /**< Used by fe_object7 dispatch (purpose TBD). */
     /* 0xF2 */ u8 fieldF2;              /**< Set to popped field index by fe_object7 dispatch handler. */
-    /* 0xF3 */ u8 fieldF3;              /**< Mirrored to g_battleConfig.unk9 when @ref FIELD_STATE_PARTY_OVERRIDE is set. */
+    /* 0xF3 */ u8 fieldF3;              /**< Mirrored to g_battleConfig.soundBankSelector when @ref FIELD_STATE_PARTY_OVERRIDE is set. */
     /* 0xF4 */ s32 angeloLearnStepAcc;  /**< Step accumulator: fires the Angelo trick learn tick at @c 0x250. */
 } FieldVars; /* 0xF8 = 248 bytes */
 

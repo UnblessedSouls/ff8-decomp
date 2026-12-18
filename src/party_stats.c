@@ -31,18 +31,18 @@ static s32 isCommandOff(s32 cmd);
 static void clearCharSlotData(BattleCharData *charData);
 
 
-void func_800229FC(s32 slot) {
+void RefreshBattleMagicMenuEntries(s32 slot) {
     BattleCharData *bc = &g_battleChars.chars[slot];
     s32 i;
 
     for (i = 0; i < 32; i++) {
         bc->magicArgs[i].flags = 0;
         if (g_kernel.magic[bc->magicArgs[i].id].attackFlags & ATTACK_FLAG_TARGET_KO) {
-            bc->magicArgs[i].flags = BTL_CMD_ARG_TARGETS_KO;
+            bc->magicArgs[i].flags = BATTLE_COMMAND_ARGUMENT_FLAG_TARGETS_KNOCKED_OUT_ALLIES;
         }
 	// Should this be called isMagicJunctioned()?
         if (hasJunctionedAbility(slot, bc->magicArgs[i].id)) {
-            bc->magicArgs[i].flags |= BTL_CMD_ARG_JUNCTIONED;
+            bc->magicArgs[i].flags |= BATTLE_COMMAND_ARGUMENT_FLAG_JUNCTIONED;
         }
         bc->magicArgs[i].targetInfo = g_kernel.magic[bc->magicArgs[i].id].targetInfo;
         bc->magicArgs[i].statusWindowFlags = g_kernel.magic[bc->magicArgs[i].id].statusWindowFlags;
@@ -79,7 +79,7 @@ static s32 getCharAbilityFlags(s32 charIdx) {
 static s32 hasDrawCommand(BattleCharData *charData) {
     s32 i;
     for (i = 0; i < 4; i++) {
-        if (charData->abilityCommands[i].commandId == BATTLE_CMD_DRAW) return 1;
+        if (charData->abilityCommands[i].commandId == BATTLE_COMMAND_DRAW) return 1;
     }
     return 0;
 }
@@ -113,28 +113,28 @@ static void applyPartyAbilityFlags(s32 charIdx) {
 
 static s32 isCommandOff(s32 cmd) {
     switch (cmd) {
-    case BATTLE_CMD_MAGIC:
+    case BATTLE_COMMAND_MAGIC:
         if (g_battleConfig.sealedAbilities & SEALED_MAGIC) {
             return 1;
         }
         break;
-    case BATTLE_CMD_GF:
+    case BATTLE_COMMAND_GF:
         if (g_battleConfig.sealedAbilities & SEALED_GF) {
             return 1;
         }
         break;
-    case BATTLE_CMD_DRAW:
+    case BATTLE_COMMAND_DRAW:
         if (g_battleConfig.sealedAbilities & SEALED_DRAW) {
             return 1;
         }
         break;
-    case BATTLE_CMD_ITEM:
-    case BATTLE_CMD_UNK13:
+    case BATTLE_COMMAND_ITEM:
+    case BATTLE_COMMAND_DOUBLE_ITEM:
         if (g_battleConfig.sealedAbilities & SEALED_ITEM) {
             return 1;
         }
         break;
-    case BATTLE_CMD_NONE:
+    case BATTLE_COMMAND_NONE:
         break;
     default:
         if (g_battleConfig.sealedAbilities & SEALED_COMMAND_ABILITIES) {
@@ -178,7 +178,7 @@ static void clearCharSlotData(BattleCharData *charData) {
 }
 
 
-void func_80022E08(s32 charIdx, s32 slot) {
+void InitializePartyMemberBattleStats(s32 charIdx, s32 slot) {
     CharacterData *cd = &g_gameState.chars[charIdx];
     BattleCharData *bc = &g_battleChars.chars[slot];
     u16 gfBits;
@@ -211,7 +211,7 @@ void func_80022E08(s32 charIdx, s32 slot) {
             bc->gfArgs[j].count = 1;
             bc->gfArgs[j].flags = 0;
             if (g_gameState.gfs[i].hp == 0) {
-                bc->gfArgs[j].flags = BTL_CMD_ARG_UNAVAILABLE;
+                bc->gfArgs[j].flags = BATTLE_COMMAND_ARGUMENT_FLAG_UNAVAILABLE;
             }
             bc->gfArgs[j].targetInfo = g_kernel.junctionableGfs[i].targetInfo;
             bc->gfArgs[j].statusWindowFlags = g_kernel.junctionableGfs[i].statusWindowFlags;
@@ -229,22 +229,22 @@ void func_80022E08(s32 charIdx, s32 slot) {
             bc->abilityCommands[i].subMenuFlags = g_kernel.battleCommands[bc->abilityCommands[i].commandId].subMenuFlags;
             bc->abilityCommands[i].flags = 0;
             bc->abilityCommands[i].targetInfo = g_kernel.battleCommands[bc->abilityCommands[i].commandId].targetInfo;
-            if (bc->abilityCommands[i].commandId == BATTLE_CMD_UNK13) {
-                bc->abilityCommands[i].flags |= BTL_CMD_SINGLE_OR_DOUBLE;
+            if (bc->abilityCommands[i].commandId == BATTLE_COMMAND_DOUBLE_ITEM) {
+                bc->abilityCommands[i].flags |= BATTLE_COMMAND_FLAG_SINGLE_OR_DOUBLE;
             }
             data = g_kernel.battleCommands[bc->abilityCommands[i].commandId].abilityDataId;
             if (data != 0xFF && (g_kernel.commandAbilityData[data].attackFlags & ATTACK_FLAG_TARGET_KO)) {
-                bc->abilityCommands[i].flags |= BTL_CMD_TARGETS_KO;
+                bc->abilityCommands[i].flags |= BATTLE_COMMAND_FLAG_TARGETS_KNOCKED_OUT_ALLIES;
             }
             if (isCommandOff(bc->abilityCommands[i].commandId)) {
-                bc->abilityCommands[i].flags |= BTL_CMD_UNAVAILABLE;
+                bc->abilityCommands[i].flags |= BATTLE_COMMAND_FLAG_UNAVAILABLE;
             }
         }
     }
 
-    i = BATTLE_CMD_ATTACK;
+    i = BATTLE_COMMAND_ATTACK;
     if (bc->characterAbilities & CHAR_ABILITY_MUG) {
-        i = BATTLE_CMD_MUG;
+        i = BATTLE_COMMAND_MUG;
     }
     initCommandSlot(bc, 0, i);
 
@@ -285,7 +285,7 @@ s32 clampToMaxHp(s32 value) {
 }
 
 
-void func_800231E0(s32 charIdx, s32 battleSlot) {
+void RecalculatePartyMemberBattleStats(s32 charIdx, s32 battleSlot) {
     CharacterData *cd = &g_gameState.chars[charIdx];
     BattleCharData *bc = &g_battleChars.chars[battleSlot];
     s32 i;
@@ -298,7 +298,7 @@ void func_800231E0(s32 charIdx, s32 battleSlot) {
         bc->magicArgs[i].count = cd->magic[i].quantity;
     }
 
-    func_800229FC(battleSlot);
+    RefreshBattleMagicMenuEntries(battleSlot);
 
     bc->expToNextLevel = getXpToNextLevel(cd->experience, charIdx);
     bc->currentLevel = findCharXpLevel(cd->experience, charIdx);
@@ -336,19 +336,19 @@ void func_800231E0(s32 charIdx, s32 battleSlot) {
 
     if (bc->battleStatus & (BATTLE_STATUS_DOUBLE | BATTLE_STATUS_TRIPLE)) {
         s32 idx;
-        if (findCommandSlot(bc, BATTLE_CMD_MAGIC) == 0xFF) return;
-        idx = findCommandSlot(bc, BATTLE_CMD_MAGIC);
-        bc->abilityCommands[idx].flags |= BTL_CMD_MULTICAST;
+        if (findCommandSlot(bc, BATTLE_COMMAND_MAGIC) == 0xFF) return;
+        idx = findCommandSlot(bc, BATTLE_COMMAND_MAGIC);
+        bc->abilityCommands[idx].flags |= BATTLE_COMMAND_FLAG_MULTICAST;
     } else {
         s32 idx;
-        if (findCommandSlot(bc, BATTLE_CMD_MAGIC) == 0xFF) return;
-        idx = findCommandSlot(bc, BATTLE_CMD_MAGIC);
-        bc->abilityCommands[idx].flags &= ~BTL_CMD_MULTICAST;
+        if (findCommandSlot(bc, BATTLE_COMMAND_MAGIC) == 0xFF) return;
+        idx = findCommandSlot(bc, BATTLE_COMMAND_MAGIC);
+        bc->abilityCommands[idx].flags &= ~BATTLE_COMMAND_FLAG_MULTICAST;
     }
 }
 
 
-void func_8002363C(s32 gfIdx) {
+void RecalculateSingleGfBattleStats(s32 gfIdx) {
     BattleGfEntry *gs = &g_battleChars.gfs[gfIdx];
     GfSaveData *save = &g_gameState.gfs[gfIdx];
     u32 bits;
@@ -395,7 +395,7 @@ void recalcAllGfStats(void) {
     s32 i;
     for (i = 0; i < GF_COUNT; i++) {
         if (g_gameState.gfs[i].exists & GF_EXISTS) {
-            func_8002363C(i);
+            RecalculateSingleGfBattleStats(i);
         }
     }
 }
@@ -407,8 +407,8 @@ void recalcPartyStats(void) {
     g_battleChars.abilityFlags = 0;
 
     for (i = 0; i < 3; i++) {
-        func_80022E08(g_gameState.mainData.party.partyMembers[i], i);
-        func_800231E0(g_gameState.mainData.party.partyMembers[i], i);
+        InitializePartyMemberBattleStats(g_gameState.mainData.party.partyMembers[i], i);
+        RecalculatePartyMemberBattleStats(g_gameState.mainData.party.partyMembers[i], i);
     }
 
     recalcAllGfStats();

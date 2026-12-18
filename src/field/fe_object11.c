@@ -26,10 +26,10 @@
  *
  *   - @c mode @c == @c 0 — full music reset: stop current channel,
  *     replay any queued @ref D_80074F20 voice-pool entries, then
- *     (unless @c g_battleConfig.unk2 bit @c 0x10 is set) start the
- *     bank file or send the @ref D_8005F11C fade command depending
+ *     (unless @c g_battleConfig.battleFlags bit @c 0x10 is set) start the
+ *     bank file or send the @ref g_musicSequenceHandle fade command depending
  *     on whether @c audioChannel0State is armed. Always writes
- *     @c g_battleConfig.unk2 and pulses @ref sndCmd45.
+ *     @c g_battleConfig.battleFlags and pulses @ref sndCmd45.
  *   - @c mode @c == @c 1 — full slot reset: zero the 16-byte
  *     @c g_fieldContext.unkActive180 region, walk the @ref g_fieldActors
  *     Actor pool and clear the cleanup-trigger bytes / @c flags @c & @c ~8
@@ -111,17 +111,17 @@ void func_800BF718(s32 mode) {
         for (i = 0; i < 12; i++) {
             if (D_80074F20[i].cmd < 0) {
                 sndPlayBankSfx(D_80074F20[i].cmd, D_80074F20[i].arg1,
-                               D_80074F20[i].fieldC, D_80074F20[i].field8);
+                               D_80074F20[i].pan, D_80074F20[i].volume);
             } else if (D_80074F20[i].cmd > 0) {
                 sndPlaySfx(D_80074F20[i].cmd - 1, D_80074F20[i].arg1,
-                           D_80074F20[i].fieldC, D_80074F20[i].field8);
+                           D_80074F20[i].pan, D_80074F20[i].volume);
             }
         }
-        g_fieldVars->soundBankSelector = (g_battleConfig.unk9 & 1) ^ 1;
-        if (!(g_battleConfig.unk2 & 0x10)) {
+        g_fieldVars->soundBankSelector = (g_battleConfig.soundBankSelector & 1) ^ 1;
+        if (!(g_battleConfig.battleFlags & 0x10)) {
             ch0 = g_fieldVars->audioChannel0State;
             if (ch0 == -1) {
-                sndCmdC1(D_8005F11C, 0x3C, 0);
+                sndCmdC1(g_musicSequenceHandle, 0x3C, 0);
             } else {
                 func_80037FB0(0, ch0, g_fieldSoundBuffer);
                 while (g_fieldVars->soundLoadComplete == 0) {
@@ -131,7 +131,7 @@ void func_800BF718(s32 mode) {
                 g_fieldVars->soundHandle0 = sndCmd1A(v, 0x3C, g_fieldVars->musicVolume);
             }
         }
-        g_battleConfig.unk2 = g_fieldVars->battleFlags;
+        g_battleConfig.battleFlags = g_fieldVars->battleFlags;
         sndCmd45();
         break;
     case 2:
@@ -264,7 +264,7 @@ s32 *func_800BFBBC(u8 *entity, Eline *eline, u16 *a2, s32 mode) {
         g_fieldBgAnimCount = D_800DE8D8;
         D_800852F0 = D_800DE4E4;
         D_80085380 = D_800DE4E8;
-        g_battleConfig.unk2 = g_fieldVars->battleFlags;
+        g_battleConfig.battleFlags = g_fieldVars->battleFlags;
         g_fieldDoors = (Dline *)func_800BE7F4((Eline *)eline);
         g_fieldBgAnims = (Bganime *)func_800BEA84(g_fieldDoors);
         g_fieldActors = (Actor *)func_800BE924(g_fieldBgAnims);

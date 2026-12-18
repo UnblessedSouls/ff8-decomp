@@ -15,12 +15,12 @@ void effectDrawSprite(EffectEntity *entity) {
     if (entity->flags & EFFECT_FLAG_DONE) {
         return;
     }
-    prim = func_800B3698(sizeof(BattleSpritePrim));
-    func_800C96E4(&entity->pos, ONE, entity->unk054);
+    prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
+    SetupBattleEffectSpriteTransform(&entity->pos, ONE, entity->unk054);
     prim->anim = entity->unk04C;
     count = entity->unk050;
     prim->flags = 0;
     prim->frame = count;
-    g_effectPrimCursor = func_800C9E10(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
-    func_800B36B8(sizeof(BattleSpritePrim));
+    g_effectPrimCursor = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
+    ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
 }

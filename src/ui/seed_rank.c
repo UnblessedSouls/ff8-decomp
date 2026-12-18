@@ -92,14 +92,14 @@ void updateSeedRankNotification(void) {
  * @brief Draw a zero-terminated glyph string, 9 pixels per character.
  *
  * Character 7 is a blank: it draws nothing but still takes its 9 pixels.
- * Every other character is drawn with drawIcon.
+ * Every other character is drawn with DrawIcon.
  *
  * @param ot OT base pointer.
  * @param pkt Current packet buffer pointer.
  * @param str Zero-terminated glyph string.
  * @param x Left edge of the first character.
  * @param y Top edge.
- * @param color Color word passed to drawIcon.
+ * @param color Color word passed to DrawIcon.
  * @return Updated packet buffer pointer after rendering.
  */
 static u8 *drawHudText(P_TAG *ot, u8 *pkt, u8 *str, s32 x, s32 y, s32 color) {
@@ -119,7 +119,7 @@ static u8 *drawHudText(P_TAG *ot, u8 *pkt, u8 *str, s32 x, s32 y, s32 color) {
         }
         if (ch == blank) goto skip;
         /* Emit one glyph packet and advance the cursor. */
-        pkt = drawIcon(otBase, pkt, ch, xPos, yPos, col);
+        pkt = DrawIcon(otBase, pkt, ch, xPos, yPos, col);
     } while (0);
 skip:
     xPos = xPos + 9;
@@ -256,7 +256,7 @@ u8 *drawSeedRankNotification(void *ot, u8 *pkt) {
     leftShift = leftShiftFixed / ONE;
     rankLabelX = leftShift + 0x10;
 
-    out = drawIcon(ot, out, ICON_SEED_LEVEL, rankLabelX, y, color);
+    out = DrawIcon(ot, out, ICON_SEED_LEVEL, rankLabelX, y, color);
     x = leftShift + 0x30;
 
     if (roll == 0) {
@@ -273,7 +273,7 @@ u8 *drawSeedRankNotification(void *ot, u8 *pkt) {
     rightShift = curve * 59 / ONE;
     x = rightShift + 0xF0;
 
-    out = drawIcon(ot, out, ICON_SEED_GIL, rightShift + 0x11D, y, color);
+    out = DrawIcon(ot, out, ICON_SEED_GIL, rightShift + 0x11D, y, color);
 
     if (roll == 0) {
         out = drawHudText(ot, out, p->oldSalaryText, x, y, color);

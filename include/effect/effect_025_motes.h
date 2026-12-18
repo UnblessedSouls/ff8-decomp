@@ -11,12 +11,12 @@
 /**
  * @brief Script dispatcher: run this frame's step, draw, and retire the entity.
  */
-s32 func_801A533C(EffectEntity *entity);
+s32 func_801A533C(BattleTaskHeader *taskHeader);
 
 /** @brief Script dispatcher: the falling-mote script, drawn spun and tinted. */
-s32 func_801A54DC(EffectEntity *entity);
+s32 func_801A54DC(BattleTaskHeader *taskHeader);
 
 /** @brief Script dispatcher: the rising-mote script, drawn tinted. */
-s32 func_801A5C24(EffectEntity *entity);
+s32 func_801A5C24(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_025_MOTES_H */

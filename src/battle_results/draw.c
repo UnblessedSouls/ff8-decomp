@@ -172,7 +172,7 @@ static DR_AREA *setInsetDrawArea(P_TAG *ot, DR_AREA *prim, RECT *rect) {
  * @brief Draw the window at ResultsScreen::rect, scaled by its open/close animation.
  *
  * Scales @c rect by |@p t| into @c animRect (scaleWindowRect), then links the
- * frame (func_8002B898) on the scaled rect and the background (func_8002B8BC)
+ * frame (DrawWindowFrame) on the scaled rect and the background (DrawWindowTexturedBackground)
  * on the full one. Mid-animation (|@p t| < 0x1000) it brackets them with draw
  * areas on the scaled rect, the first one inset by a pixel. Draws nothing when
  * @p t is 0.
@@ -193,8 +193,8 @@ static DR_AREA *drawWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
         if (a < 0x1000) {
             prim = setInsetDrawArea(ot, prim, &ctx->animRect);
         }
-        prim = func_8002B898(ot, prim, &ctx->animRect, color);
-        prim = func_8002B8BC(ot, prim, &ctx->rect, color, 0);
+        prim = DrawWindowFrame(ot, prim, &ctx->animRect, color);
+        prim = DrawWindowTexturedBackground(ot, prim, &ctx->rect, color, 0);
         if (a < 0x1000) {
             prim = setDrawAreaRect(ot, prim, &ctx->animRect);
         }
@@ -205,7 +205,7 @@ static DR_AREA *drawWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
 
 /**
  * @brief drawWindow with the window's background texture shifted 8 texels along x
- * (func_8002B8BC's last argument; drawWindow passes 0).
+ * (DrawWindowTexturedBackground's last argument; drawWindow passes 0).
  *
  * @param ot OT slot pointer.
  * @param prim Packet cursor.
@@ -223,8 +223,8 @@ static DR_AREA *drawWindowShifted(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
         if (a < 0x1000) {
             prim = setInsetDrawArea(ot, prim, &ctx->animRect);
         }
-        prim = func_8002B898(ot, prim, &ctx->animRect, color);
-        prim = func_8002B8BC(ot, prim, &ctx->rect, color, 8);
+        prim = DrawWindowFrame(ot, prim, &ctx->animRect, color);
+        prim = DrawWindowTexturedBackground(ot, prim, &ctx->rect, color, 8);
         if (a < 0x1000) {
             prim = setDrawAreaRect(ot, prim, &ctx->animRect);
         }
@@ -271,7 +271,7 @@ static s32 slideByProgress(s32 x, s32 w, s32 dir, s32 t) {
  * shows @p toMsg moving in with the divider; the pane right of it keeps
  * @p fromMsg in place. Each pane is clipped to its part of the window
  * (setInsetDrawArea) and skipped once it has no width; text sits 9 pixels below
- * the rect's top. The divider is drawn last with func_8002B3A0 in @p color.
+ * the rect's top. The divider is drawn last with DrawWindowFrameSides in @p color.
  *
  * @param ot OT slot pointer.
  * @param prim Packet cursor.
@@ -334,7 +334,7 @@ static DR_AREA *drawTextWipe(P_TAG *ot, DR_AREA *prim, u8 *fromMsg, u8 *toMsg, s
     }
     ctx->animRect.w = 8;
     ctx->animRect.x = ctx->rect.w + split - 8;
-    prim = func_8002B3A0(ot, prim, &ctx->animRect, color, 2);
+    prim = DrawWindowFrameSides(ot, prim, &ctx->animRect, color, 2);
     return prim;
 }
 
@@ -366,18 +366,17 @@ static DR_AREA *drawRewardWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
     prim = resetDrawArea(ot, prim);
     x = 0x48;
     y = 0x47;
-    prim = drawIcon(ot, prim, 0x4C, x, y, color);
-    prim = drawIcon(ot, prim, 0x4D, x + 0xC2, y, color);
+    prim = (DR_AREA *)DrawIcon(ot, DrawIcon(ot, (u8 *)prim, 0x4C, x, y, color), 0x4D, x + 0xC2, y, color);
     ctx->rect.x = x + 0xBE;
     ctx->rect.y = y;
     ctx->rect.w = 8;
     ctx->rect.h = 0x1A;
-    prim = func_8002B3A0(ot, prim, &ctx->rect, color, 1);
+    prim = DrawWindowFrameSides(ot, prim, &ctx->rect, color, 1);
     ctx->rect.x = x + 0xB6;
     ctx->rect.y = y;
     ctx->rect.w = 8;
     ctx->rect.h = 0x1A;
-    prim = func_8002B3A0(ot, prim, &ctx->rect, color, 2);
+    prim = DrawWindowFrameSides(ot, prim, &ctx->rect, color, 2);
     slide = ctx->wipeProgress;
     if (ctx->rewardCount != 0) {
         if (slide != 0) {
@@ -424,7 +423,7 @@ static DR_AREA *drawTitleWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
     }
     prim = resetDrawArea(ot, prim);
     y = 8;
-    prim = drawIcon(ot, prim, 0x57, 0x10, y, color);
+    prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0x57, 0x10, y, color);
     if (ctx->title != NULL) {
         prim = (DR_AREA *)drawDecodedText(ot, (TSPRT *)prim, 0x1A, 0x11, ctx->title, 7);
     }
@@ -472,7 +471,7 @@ static DR_AREA *drawRewardDescWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color)
     prim = resetDrawArea(ot, prim);
     x = 0x10;
     y = 0x9C;
-    prim = drawIcon(ot, prim, 0x55, x, y, color);
+    prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0x55, x, y, color);
     slide = ctx->wipeProgress;
     if (ctx->rewardCount != 0) {
         if (slide != 0) {
@@ -534,7 +533,7 @@ static DR_AREA *drawPromptWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color) {
         x = (0x152 - getFirstLineWidth(msg)) / 2 + 0x10;
         icon = reverseButtonRemap(6);
         icon += 0x80;
-        prim = drawIcon(ot, prim, icon, x, 0xC0, color);
+        prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, icon, x, 0xC0, color);
         x += getIconWidth(icon);
         prim = (DR_AREA *)drawDecodedText(ot, (TSPRT *)prim, x, 0xC0, msg, 7);
     }
@@ -591,7 +590,7 @@ static DR_AREA *drawMessageWindow(P_TAG *ot, DR_AREA *prim, s32 color) {
     ctx->rect.y = y;
     ctx->rect.h = h;
     t = ctx->messageProgress;
-    prim = drawIcon(ot, prim, 0x56, x, y, color);
+    prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0x56, x, y, color);
     prim = (DR_AREA *)drawDecodedText(ot, (TSPRT *)prim, x + 10, y + 7, ctx->text[3], 7);
     return drawWindowShifted(ot, prim, t, color);
 }
@@ -738,21 +737,21 @@ static DR_AREA *drawExpRow(P_TAG *ot, DR_AREA *prim, s32 idx, s32 x, s32 y, s32 
         replaceLeadingZeros(str, 9, digit, blank);
         prim = func_8002C56C(ot, prim, tx, ty, str, col);
         tx += 0x50;
-        prim = drawIcon(ot, prim, 0xC, tx, ty, color);
+        prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0xC, tx, ty, color);
         tx = x + 0xE3;
         ty = y + 0x16;
         intToDecString(ctx->currentExp[idx], str, digit);
         replaceLeadingZeros(str, 9, digit, blank);
         prim = func_8002C56C(ot, prim, tx, ty, str, col);
         tx += 0x50;
-        prim = drawIcon(ot, prim, 0xC, tx, ty, color);
+        prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0xC, tx, ty, color);
         tx = x + 0xE3;
         ty = y + 0x25;
         intToDecString(ctx->nextLevelExp[idx], str, digit);
         replaceLeadingZeros(str, 9, digit, blank);
         prim = func_8002C56C(ot, prim, tx, ty, str, col);
         tx += 0x50;
-        prim = drawIcon(ot, prim, 0xC, tx, ty, color);
+        prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 0xC, tx, ty, color);
         tx = x + 10;
         ty = y + 0x12;
         prim = drawIconClut(ot, (TSPRT *)prim, 0xE, tx, ty, color, 0x1C2);
@@ -910,7 +909,7 @@ static DR_AREA *drawGfLearnedWindow(P_TAG *ot, TSPRT *prim, s32 y, s32 t, s32 co
     prim = drawDecodedText(ot, prim, tx, ty, label, col);
     tx = x + 10 + nameIndent;
     ty = y + 0x25;
-    prim = drawIcon(ot, prim, icon, tx, ty - 2, color);
+    prim = (TSPRT *)DrawIcon(ot, (u8 *)prim, icon, tx, ty - 2, color);
     tx += 0xE;
     prim = drawDecodedText(ot, prim, tx, ty, name, col);
     ctx->rect.x = x;
@@ -956,7 +955,7 @@ static DR_AREA *drawGfApWindow(P_TAG *ot, DR_AREA *prim, s32 t, s32 color, s32 a
     y = (0xE0 - h) >> 1;
     p = resetDrawArea(ot, prim);
     p = (DR_AREA *)drawDecodedText(ot, (TSPRT *)p, x + 10, y + 7, ctx->text[3], 7);
-    p = drawIcon(ot, p, 0x57, x, y, color);
+    p = (DR_AREA *)DrawIcon(ot, (u8 *)p, 0x57, x, y, color);
     ctx->rect.x = x;
     ctx->rect.y = y;
     ctx->rect.w = w;

@@ -1076,8 +1076,8 @@ void func_80018908(void) {
                     if (val != 0) {
                         D_80074F20[i].cmd = val;
                         D_80074F20[i].arg1 = D_80072F70[voice].keyOnMask;
-                        D_80074F20[i].field8 = (s8)(D_80072F70[voice].expression >> 8);
-                        D_80074F20[i].fieldC = D_80072F70[voice].notePitch >> 8;
+                        D_80074F20[i].volume = (s8)(D_80072F70[voice].expression >> 8);
+                        D_80074F20[i].pan = D_80072F70[voice].notePitch >> 8;
                     }
                 }
                 active &= ~bit;

@@ -716,7 +716,7 @@ static void *func_801E90F8(JunkShopMenuState *s, void *arg1, void *arg2, s32 arg
 
     x = arg3 + 323;
     y = arg4 + 23;
-    arg2 = drawIcon(arg1, arg2, ICON_GIL, x, y, g_menuTint[MENU_TINT_NORMAL]);
+    arg2 = DrawIcon(arg1, arg2, ICON_GIL, x, y, g_menuTint[MENU_TINT_NORMAL]);
 
     x = arg3 + 128;
     y = arg4 + 5;

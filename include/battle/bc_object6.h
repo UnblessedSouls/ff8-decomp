@@ -1,115 +1,86 @@
 #ifndef BC_OBJECT6_H
 #define BC_OBJECT6_H
 
+enum BattleMugResult {
+    BATTLE_MUG_FAILED = 0,
+    BATTLE_MUG_SUCCESS = 1,
+    BATTLE_MUG_UNAVAILABLE = 2
+};
 
-u16 func_800AB4A8(s32, s32, u16);
+s32 ApplyBattleAiActionTargetModifiers(s32 commandId, s32 abilityId, u16 targetMask);
 
-void func_800AB570(s32);
+u8 PrepareBattleAiMagicTheft(s32 actorSlotIndex);
 
-u8 func_800AB668(s32);
+void QueueBattleAiMagicTheftQuantityMessage(s32 stolenSpellCount);
 
-void func_800AB6F4(s32);
+void QueueBattleAiTakeAllMagicMessage(s32 targetPartySlotIndex);
 
-void func_800AB844(s32);
+s32 QueueBattleFormationEnemySpawn(s32 formationSlotIndex, s32 entitySlotIndex);
 
-s32 func_800AB914(s32, s32);
+s16 ReadBattleAiScriptSignedHalfword(const u8 *scriptCursor);
 
-s16 func_800AB998(u8*);
+void ExecuteBattleEnemyAiScript(s32 actorSlotIndex, u8 *scriptCursor, u8 *messageData, u16 *messageOffsets);
 
-//func_800AB9B4
+void DispatchBattleEntityAiScriptEvent(s32 actorSlotIndex, s32 aiScriptType);
 
-s32 func_800ACED4(s32);
+void MarkBattleEntityUntargetableAndKo(s32 entitySlotIndex);
 
-s32 func_800ACF2C(s32);
+void DeactivateBattleEntity(s32 entitySlotIndex);
 
-//func_800ACF84
+u8 *CopyBattleEnemyAiMessageToRingBuffer(s32 entitySlotIndex, s32 messageIndex);
 
-void func_800AD4A4(s32);
+void QueuePendingBattleActionMessage(void);
 
-void func_800AD50C(s32);
+void ProcessNextBattleActionQueueSlot(void);
 
-void func_800AD564(s32, s32);
+s32 ResolveQueuedBattleActionCastCount(BattleQueuedAction *queuedAction);
 
-void func_800AD5D4(s32, u8*);
+s32 ShouldSkipQueuedBattleFollowUpAction(s32 actorSlotIndex, s32 queueActionIndex);
 
-void func_800AD6D8(BattleUnkDE8*, s32, s32, s32, u16);
+s32 ExecuteQueuedBattleAction(s32 queueSlotIndex, s32 queueActionIndex);
 
-void func_800AD7A4(BattleUnkDE8*, s32);
+s32 GetBattleItemMenuCount(s32 itemId);
 
-s32 func_800AD8E4(s32);
+void ClearBattleInventoryItem(s32 itemId);
 
-void func_800AD960(void);
+void ReleaseBattleItemReservations(s32 actorSlotIndex);
 
-void func_800AD9C0(void);
+void QueueBattleActionEffectAndMessage(s32 actionEntryIndex);
 
-u8 func_800ADAC0(s32);
+s32 BuildBattleLivingTargetMask(void);
 
-u16 func_800ADC10(s32);
+s32 BuildBattleTargetMaskIncludingKoEnemies(void);
 
-void func_800ADC48(s32);
+s32 BuildBattleTargetMaskIncludingKoParty(void);
 
-s32 func_800ADDAC(BattleUnkDE8*);
+void RefreshBattleTargetMasksIncludingKo(void);
 
-s32 func_800ADEA0(s32, s32);
+s32 FindFirstActiveBattlePartySlot(void);
 
-s32 func_800ADF08(s32, s32);
+s32 FindFirstUndefeatedBattlePartySlot(void);
 
-s32 func_800AE390(s32);
+s32 FindFirstUndefeatedBattleEnemySlot(void);
 
-void func_800AE3D4(s32);
+void UpdateBattleEscapeAttemptFromInput(void);
 
-void func_800AE414(s32);
+void TryQueueBattleEscapeSequence(void);
 
-void func_800AE4A0(s32);
+void TryQueueBattleTimeUp(void);
 
-void func_800AE524(s32);
+void TryQueueBattleAiGameOver(void);
 
-s32 func_800AE568(void);
+void TryQueueBattlePartyDefeat(void);
 
-s32 func_800AE5D8(void);
+void TryQueueBattleVictory(void);
 
-s32 func_800AE64C(void);
+void PrepareBattleSoftReset(void);
 
-void func_800AE6C0(void);
+s32 RollBattleEnemyLootSlot(void);
 
-s32 func_800AE6F8(void);
+void TryAddBattleEnemyItemDrop(s32 entitySlotIndex);
 
-s32 func_800AE730(void);
+void TryAddBattleEnemyCardDrop(s32 entitySlotIndex);
 
-s32 func_800AE788(void);
-
-u8 func_800AE7D0(void);
-
-s32 func_800AE83C(s32, s32);
-
-s32 func_800AE8A0(void);
-
-void func_800AE90C(void);
-
-void func_800AEA0C(void);
-
-void func_800AEACC(s32);
-
-void func_800AEB50(void);
-
-void func_800AEC04(void);
-
-void func_800AEC98(void);
-
-void func_800AECD4(void);
-
-void func_800AED30(void);
-
-void func_800AED9C(void);
-
-void func_800AEE64(void);
-
-s32 func_800AEEAC(void);
-
-void func_800AEF34(s32);
-
-void func_800AF068(s32);
-
-s32 func_800AF134(s32, u8*, u8*, s32);
+s32 RollBattleMugReward(s32 entitySlotIndex, u8* itemId, u8* quantity, s32 actorSpeed);
 
 #endif /* BC_OBJECT6_H */

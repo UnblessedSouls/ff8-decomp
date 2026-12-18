@@ -9,13 +9,13 @@
  */
 
 /** @brief Pool the pose-script children are allocated from. */
-extern s32 g_effectChildPool;
+extern struct BattleTaskPool g_effectChildPool;
 
 /** @brief Turn every offset in @p tables into an address. */
 void effectPoseTablesRelocate(EffectPoseTables *tables);
 
-/** @brief Start @p task as a child of @p owner and seed its script fields. */
-void effectStartChildScript(EffectEntity *owner, void *task, void *arg,
+/** @brief Start @p callback as a child of @p owner and seed its script fields. */
+void effectStartChildScript(EffectEntity *owner, BattleTaskCallback callback, void *arg,
                             s16 stopFrame, s16 a, s16 b);
 
 #endif /* EFFECT_LIB_TABLES_H */

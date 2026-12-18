@@ -309,7 +309,7 @@ static void *DrawCardInfoPanel(CardMenuState *state, void *ot, void *head, s32 x
             }
             posX = x + g_cardRankOffsets[i].vx;
             posY = y + g_cardRankOffsets[i].vy;
-            head = drawIcon(ot, head, icon, posX, posY, g_menuTint[MENU_TINT_NORMAL]);
+            head = DrawIcon(ot, head, icon, posX, posY, g_menuTint[MENU_TINT_NORMAL]);
         }
     } else {
         posX = x + 0x57;

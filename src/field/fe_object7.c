@@ -85,8 +85,8 @@ s32 opHandler_CARDGAME(ScriptContext *context) {
                 UpdateCdRead();
             }
 
-            g_battleConfig.unk9 = g_fieldVars->soundBankSelector;
-            D_8005F11C = sndCmd10(toggleSoundBank());
+            g_battleConfig.soundBankSelector = g_fieldVars->soundBankSelector;
+            g_musicSequenceHandle = sndCmd10(toggleSoundBank());
             sndCmdC0(0, 0x7F);
             sndStopPlayback();
             sndCmdF1();
@@ -568,13 +568,13 @@ s32 opHandler_SETPLACE(ScriptContext *context) {
 }
 
 /**
- * @brief Pop a value and store to both g_battleConfig.unk2 and WorldContext field_0xB6.
+ * @brief Pop a value and store to both g_battleConfig.battleFlags and WorldContext field_0xB6.
  *
  * @param actor Pointer to the actor (script context).
  * @return 2 (continue processing).
  */
 s32 opHandler_BATTLEMODE(ScriptContext *context) {
-    g_battleConfig.unk2 = g_fieldVars->battleFlags = POP(context);
+    g_battleConfig.battleFlags = g_fieldVars->battleFlags = POP(context);
     do {} while (0);
     return 2;
 }
@@ -589,7 +589,7 @@ s32 opHandler_BATTLE(ScriptContext *context) {
     if (g_fieldContext.mode == FIELD_MODE_NONE) {
         g_fieldContext.mode = FIELD_MODE_BATTLE;
     }
-    g_battleConfig.unk2 = POP(context);
+    g_battleConfig.battleFlags = POP(context);
     g_fieldContext.counter = POP(context);
     return 3;
 }

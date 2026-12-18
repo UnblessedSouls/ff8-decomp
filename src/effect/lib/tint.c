@@ -41,7 +41,8 @@ typedef struct {
  *
  * @return 2 once the script has stopped and its children have drained.
  */
-s32 effectTintPlay(EffectTintScript *script) {
+s32 effectTintPlay(BattleTaskHeader *taskHeader) {
+    EffectTintScript *script = (EffectTintScript *)taskHeader;
     EffectTintStep step = script->steps[script->step];
     s32 draw = 1;
 
@@ -59,7 +60,7 @@ s32 effectTintPlay(EffectTintScript *script) {
     }
     if (draw == 1) {
         /* The step's four bytes are the quad's colour word, code byte and all. */
-        u32 *ot = &D_800FA5E8->frontOT[2];
+        u32 *ot = &GetBattleGraphics()->frontOT[2];
         EffectTintQuad *quad = g_effectPrimCursor;
         DR_MODE *mode;
 

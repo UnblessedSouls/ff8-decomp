@@ -39,6 +39,7 @@ MATRIX *RotMatrix(SVECTOR *r, MATRIX *m);
 MATRIX *RotMatrix_gte(SVECTOR *r, MATRIX *m);
 MATRIX *TransMatrix(MATRIX *m, VECTOR *v);
 MATRIX *RotMatrixYXZ(SVECTOR *r, MATRIX *m);
+MATRIX *RotMatrixY(s32 r, MATRIX *m);
 MATRIX *RotMatrixZ(s32 r, MATRIX *m);
 MATRIX *CompMatrix(MATRIX *m0, MATRIX *m1, MATRIX *m2);
 MATRIX *MulMatrix(MATRIX *m0, MATRIX *m1);
@@ -58,6 +59,7 @@ void SetFarColor(s32 rfc, s32 gfc, s32 bfc);
 
 /* --- GTE transform operations --- */
 
+VECTOR *ApplyMatrix(MATRIX *m, SVECTOR *v0, VECTOR *v1);
 VECTOR *ApplyMatrixLV(MATRIX *m, VECTOR *v0, VECTOR *v1);
 VECTOR *ApplyTransposeMatrixLV(MATRIX *m, VECTOR *v0, VECTOR *v1);
 SVECTOR *ApplyMatrixSV(MATRIX *m, SVECTOR *v0, SVECTOR *v1);
@@ -87,6 +89,7 @@ void SetGeomScreen(s32 h);   /**< Set GTE projection-plane distance H (screen de
 
 s32 SquareRoot0(s32 a);
 s32 SquareRoot12(s32 a);   /**< Square root of a 20.12 fixed-point value. */
+void OuterProduct12(VECTOR *left, VECTOR *right, VECTOR *result);
 s32 VectorNormal(VECTOR *v0, VECTOR *v1);   /**< Normalise @p v0 into @p v1; returns the squared length. */
 s32 VectorNormalS(VECTOR *v0, SVECTOR *v1);   /**< Normalise @p v0 into short @p v1; returns the squared length. */
 s32 VectorNormalSS(SVECTOR *v0, SVECTOR *v1);   /**< Normalise a short vector; returns the squared length. */
@@ -183,6 +186,38 @@ s32 ratan2(s32 y, s32 x);   /**< Angle of (x, y); 0x1000 = full circle. */
     "lwc2   $1, 4( %0 )"                                 \
     :                                                    \
     : "r"( r0 ) )
+
+/* Load packed V0 through CPU registers. The GTE ignores the high half of Z. */
+#define gte_ldv0_from_words(xy, zWord) ({                 \
+    u32 gtePackedZ;                                      \
+    __asm__ ("lw %0, %1" : "=r"(gtePackedZ) : "m"(zWord)); \
+    __asm__ volatile ("mtc2 %0, $0" : : "r"(xy));         \
+    __asm__ volatile ("mtc2 %0, $1" : : "r"(gtePackedZ)); \
+})
+
+/* Load V0 from already-packed CPU register values. */
+#define gte_ldv0_register_words(xy, z) \
+    __asm__ volatile ("mtc2 %0, $0; mtc2 %1, $1" : : "r"(xy), "r"(z))
+
+/* Read the three MAC results directly into CPU register values. */
+#define gte_readmac_vector(x, y, z) \
+    __asm__ volatile ("mfc2 %0, $25; mfc2 %1, $26; mfc2 %2, $27" \
+        : "=r"(x), "=r"(y), "=r"(z))
+
+/* Read SXY2 and FLAG and store SXY2 to a word-aligned DVECTOR. */
+#define gte_store_sxy_and_read_flags(destination, xy, flags) \
+    __asm__ volatile ("mfc2 %0, $14; cfc2 %1, $31; sw %0, %2" \
+        : "=&r"(xy), "=&r"(flags), "=m"(*(destination)))
+
+/* GNU variant of Psy-Q gte_ldv0 for a word-aligned SVECTOR member.
+ * The compiler supplies both field offsets without materializing a member pointer. */
+#define gte_ldv0_member(ptr, member) __asm__ volatile ( \
+    "lwc2 $0, %1(%0);" \
+    "lwc2 $1, %2(%0)" \
+    : : "r"(ptr), "i"((unsigned long)&((__typeof__(*(ptr)) *)0)->member.vx), \
+        "i"((unsigned long)&((__typeof__(*(ptr)) *)0)->member.vz) : "memory" )
+/* Scalar GNU variant of the IR3 read in Psy-Q gte_stsv. */
+#define gte_getir3(result) __asm__ volatile ("mfc2 %0, $11" : "=r"(result))
 
 /* Load short vector — fills IR1/IR2/IR3 from the three s16 components of
  * the SVECTOR @p r0 (mtc2 to GTE data regs $9/$10/$11). */

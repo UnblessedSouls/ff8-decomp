@@ -1,958 +1,702 @@
 #include "common.h"
+#include "sound.h"
+#include "battle/bc_object9.h"
+#include "game.h"
 #include "main.h"
 #include "cd.h"
+#include "cdrom.h"
 #include "battle.h"
 #include "gf.h"
 #include "gamestate.h"
 #include "psxsdk/libetc.h"
-#include "battle/bc_object1.h"
-#include "battle/bc_object7.h"
 #include "battle/bc_object10.h"
+#include "battle/bc_object12.h"
+#include "battle/bc_object1.h"
+#include "battle/bc_object2.h"
+#include "status.h"
+#include "battle/bc_object7.h"
+#include "battle/bc_object16.h"
 #include "battle/bc_object17.h"
+#include "battle/bc_object20.h"
+#include "ui/dialog.h"
 
 /**
  * @file bc_object1.c
- * @brief Battle scene orchestration and entity management.
+ * @brief Runs the battle loop, from setup through the end transition.
  *
- * This file contains functions for managing battle entities within the
- * battle overlay. It handles:
- * - Entity state initialization and transitions (state machine at D_800ED148)
- * - Sound/SFX command queuing via a 16-entry task queue (D_800EE24B)
- * - Battle animation triggers and status effect application
- * - Random number generation via a shuffle buffer (D_800EEBA8/D_800EEBB0)
- * - Damage clamping and probability checks
- * - Music/sound playback coordination
- *
- * The primary data structure is the battle state array at D_800ED148, with
- * 0xD0-byte stride per entity (up to 7 entities). Entity fields include
- * state (0x4), flags (0x18), animation params (0x84-0x92), linked index
- * (0xCB), and various control bytes at large offsets (0x5C2, 0x12E8-0x1319).
+ * Schedules battle tasks and display commands, loads formation and resource data, and supplies battle RNG.
  */
 
-/* FIXME: D_800E19BC is conceptually an array of (s32 sector, s32 length)
-   pairs (8-byte stride, two s32s per entry) used as CdRead arguments by
-   the music/sound loader. The two callers below index it with `idx * 2`
-   and `idx * 2 + 1` rather than `entries[idx].sector` / `.length`,
-   because gcc 2.7.2 only emits the original binary's dual-pointer
-   addressing pattern from the flat s32[] form — every typed-struct or
-   typedef'd-2D-array variant we tried collapsed to a single pointer
-   with two offsets and broke the match. The magic 2 / +1 should go
-   away if/when a struct-typed access form that produces the same
-   codegen is found. */
+enum {
+    BATTLE_ATTACK_FLAG_BREAK_DAMAGE_LIMIT = 0x08,
+    BATTLE_EXTENDED_DAMAGE_CAP = 60000
+};
 
+enum {
+    BATTLE_END_TIMER_INACTIVE = 0xFF
+};
 
-void func_80099D30(void) {
-    s32 i;
+enum {
+    BATTLE_VSYNC_COUNTER_QUERY = -1,
+    BATTLE_FORMATION_ENCOUNTER_TYPE_MASK = 0xE0
+};
 
-    func_80099FE8();
-    while (D_800ED148.header.timer != 0) {
-        switch (D_800ED148.header.unk4) {
-            case 1:
-                func_8009A160();
+enum {
+    BATTLE_END_MUSIC_FADE_DURATION = 60,
+    BATTLE_LOGIC_TASK_DONE = 1
+};
+
+enum {
+    BATTLE_END_DURATION_VICTORY = 60,
+    BATTLE_END_DURATION_VICTORY_WITHOUT_SEQUENCE = 30,
+    BATTLE_END_DURATION_ESCAPE = 40,
+    BATTLE_END_DURATION_DEFEAT = 60,
+    BATTLE_END_TRANSITION_LEAD_FRAMES = 15
+};
+
+enum {
+    BATTLE_TASK_LINK_INVALID_INDEX = 0xFF
+};
+
+enum {
+    BATTLE_FORMATION_SECTOR_BYTES = 0x800,
+    BATTLE_FORMATION_SECTOR_BUFFER = 0x801C0000
+};
+
+static void QueueBattleCannotEscapeNotice(void);
+static void ProcessBattleAiTriggerBySequence(s32 triggerSequence);
+static void ProcessPendingBattleAiTriggers(void);
+static void ScheduleBattleEndTransition(s32 delayFrames);
+static void CheckBattleEndConditions(void);
+static void ResetBattleActionQueueCallback(void);
+static void FinishBattleAction(void);
+static void CompleteBattleActorTurn(void);
+static void ProcessBattleTurnEndDamage(void);
+static void MarkBattleReadyToBeginUpdate(void);
+static void MarkBattleReadyForEntitySetup(void);
+static u8 FindFreeBattleTaskLinkIndex(TaskLink *links, s32 linkCount);
+
+extern CdFileDesc g_battleFormationFileDesc;
+extern CdFileDesc g_battleFileDescs[];
+
+void RunBattleLoop(void) {
+    s32 partySlotIndex;
+
+    InitializeBattle();
+    while (g_battleSystem.header.endTimer != 0) {
+        switch (g_battleSystem.header.battlePhase) {
+            case BATTLE_PHASE_SET_UP_ENTITIES:
+                QueueBattleInitialEntitySetup();
                 break;
-            
-            case 0:
-            case 2:
-                func_8009A308();
+
+            case BATTLE_PHASE_WAIT_FOR_INITIAL_SETUP:
+            case BATTLE_PHASE_WAIT_FOR_BATTLE_UPDATE:
+                WaitForBattleUnpauseAndUpdateFrame();
                 break;
-                
-            case 3:
-                func_8009A1E0();
+
+            case BATTLE_PHASE_BEGIN_BATTLE_UPDATE:
+                BeginBattleUpdatePhase();
                 break;
-                
-            case 4:  
-                func_800DC664();
-                D_800ED148.unk5C3 = 1;
-                func_8009AB98();
-                func_8009AE9C();
-                for(i = 0; i < 3; i++) {
-                    func_800A5C48(&D_800ED148.unk1244[i].unk0[0]);
+
+            case BATTLE_PHASE_UPDATE:
+                RefreshBattleTargetMasksAndEnemyNames();
+                g_battleSystem.battleLogicBusy = 1;
+                CheckBattleEndConditions();
+                QueueBattleEscapeStanceChange();
+                for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+                    QueuePendingBattlePartyActions(g_battleSystem.pendingPartyActions[partySlotIndex].actions);
                 }
-                
-                func_800A5BC4();
-                if (D_800ED148.unk12FE != 0) {
-                    func_800A86F0(1);
-                    func_800A86F0(2);
-                    func_800A86F0(0);
+
+                QueuePendingBattleEnemyAiTurnScripts();
+                if (g_battleSystem.clearActionQueuesOnBattleEnd != 0) {
+                    ClearBattleActionQueue(1);
+                    ClearBattleActionQueue(2);
+                    ClearBattleActionQueue(0);
                 }
-                
-                if (D_800ED148.unk12FD == 0) {
-                    func_800AD9C0();
-                    func_800A63DC();
+
+                if (g_battleSystem.actionUpdatesSuspended == 0) {
+                    ProcessNextBattleActionQueueSlot();
+                    ResolvePendingBattleGunbladeTriggerHit();
                 }
-                
-                if ((D_800ED148.unk12EB != 0) && (D_800ED148.unk12FD == 0) && (D_800ED148.header.unk0 == 0) && (g_battleConfig.result == BATTLE_RESULT_UNDETERMINED)) {
-                    func_800B0C08();
-                    func_800B2038();
+
+                if ((g_battleSystem.atbUpdateActive != 0) && (g_battleSystem.actionUpdatesSuspended == 0) && (g_battleSystem.header.actionProcessingLocked == 0) && (g_battleConfig.result == BATTLE_RESULT_UNDETERMINED)) {
+                    UpdateBattleStatusTimers();
+                    UpdateBattleAutoSummonTimer();
                 }
-                
-                func_8009B478();
-                func_8009B520();
-                D_800ED148.unk5C3 = 0;
-                func_8009A308();
-                func_80099F18();
-                func_80099F58();
+
+                RunBattleLogicTasks();
+                ReleaseCompletedBattleLogicTasks();
+                g_battleSystem.battleLogicBusy = 0;
+                WaitForBattleUnpauseAndUpdateFrame();
+                UpdateBattleEndTimer();
+                QueueBattleCannotEscapeNotice();
                 break;
         }
     }
-    
-    func_800AF254();
+
+    FinalizeBattleAndSelectReturnMode();
 }
 
-void func_80099F18(void) {
-    if ((D_800ED148.header.timer != 255) && (D_800ED148.header.timer != 0)) {
-        D_800ED148.header.timer--;
+void UpdateBattleEndTimer(void) {
+    if ((g_battleSystem.header.endTimer != BATTLE_END_TIMER_INACTIVE) && (g_battleSystem.header.endTimer != 0)) {
+        g_battleSystem.header.endTimer--;
     }
 }
 
-void func_80099F58(void) {
-    if (D_800ED148.header.control != 0) {
-        func_8009AF3C(getMenuString(4), 1, 2, 240, 86);
+static void QueueBattleCannotEscapeNotice(void) {
+    if (g_battleSystem.header.cannotEscapeNoticePending != 0) {
+        QueueBattleMessageCommand(getMenuString(4), 1, BATTLE_MESSAGE_PRIORITY_CANNOT_ESCAPE_NOTICE, 240, 86);
     }
 }
 
-void func_80099FA0() {
-    while(g_renderMode != RENDER_IDLE);
+void InitializeBattleDisplayAndUi(void) {
+    while (g_renderMode != RENDER_IDLE);
    
     g_renderMode = RENDER_BATTLE;
-    func_800D0FB0();
+    InitializeBattleUi();
 }
 
-/**
- * @brief Battle initialization entry point.
- *
- * Initializes the battle state, config, and all battle subsystems.
- * Loads the active entity data, merges status bits from the entity
- * into the battle config, then calls the chain of setup functions
- * for animations, sound, camera, and AI.
- */
-void func_80099FE8(void) {
-    s32 i;
+void InitializeBattle(void) {
+    s32 partySlotIndex;
 
     WaitForGamePadDetection();
-    func_8009B428();
+    ResetBattleLogicTasks();
 
-    D_800ED148.unk5C3 = 1;
-    D_800ED148.header.unk4 = 0;
-    D_800ED148.unk12EC = 255;
-    D_800ED148.header.timer = 255;
+    g_battleSystem.battleLogicBusy = 1;
+    g_battleSystem.header.battlePhase = BATTLE_PHASE_WAIT_FOR_INITIAL_SETUP;
+    g_battleSystem.unk12EC = 255;
+    g_battleSystem.header.endTimer = BATTLE_END_TIMER_INACTIVE;
     g_battleConfig.result = BATTLE_RESULT_UNDETERMINED;
-    D_800ED148.unk1319 = 255;
+    g_battleSystem.coveredTargetSlotIndex = BATTLE_INVALID_ENTITY_SLOT;
 
-    for (i = 0; i < 3; i++) {
-        g_battleConfig.obtainedGf[i] = GF_NONE;
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        g_battleConfig.obtainedGf[partySlotIndex] = GF_NONE;
     }
 
-    func_8009B198(VSync(-1));
-    func_800B25E4();
-    func_8009B6D0(g_battleConfig.battleSceneId, &D_800ED148.unkCDC);
+    SeedBattleRandomCursors(VSync(BATTLE_VSYNC_COUNTER_QUERY));
+    InitializeBattleFrameSystems();
+    ReadBattleFormationRecord(g_battleConfig.battleSceneId, &g_battleSystem.formation);
     
-    if (!(D_800ED148.unkCDD & 0xE0)) {
-        g_battleConfig.unk2 |= D_800ED148.unkCDD & (~0x10);
+    if (!(g_battleSystem.formation.flags & BATTLE_FORMATION_ENCOUNTER_TYPE_MASK)) {
+        g_battleConfig.battleFlags |= g_battleSystem.formation.flags & ~BATTLE_FORMATION_SKIP_RESULTS;
     } 
     
     else {
-        g_battleConfig.unk2 &= 0xFF1F;
-        g_battleConfig.unk2 |= D_800ED148.unkCDD & (~0x10);
+        g_battleConfig.battleFlags &= ~BATTLE_FORMATION_ENCOUNTER_TYPE_MASK;
+        g_battleConfig.battleFlags |= g_battleSystem.formation.flags & ~BATTLE_FORMATION_SKIP_RESULTS;
     }
     
-    func_800A94E0();
-    func_800A86F0(1);
-    func_800A86F0(2);
-    func_800A86F0(0);
-    func_800A6724();
-    func_800A853C();
-    func_800A7884();
-    func_800A864C();
-    func_800A30E4();
-    func_8009A38C();
-    func_8009A3BC();
-    func_8009B134(9, 128, 0);
-    func_8009A4A4();
-    func_8009AF14(func_8009ABFC);
+    ClearBattleRewards();
+    ClearBattleActionQueue(1);
+    ClearBattleActionQueue(2);
+    ClearBattleActionQueue(0);
+    RefreshBattleFormationSlotActivity();
+    ClearAllBattleEntitySlots();
+    InitializeBattleParty();
+    PopulateBattleItemMenu();
+    ResetBattleActionQueueIndices();
+    QueueBattleStageOverlayLoad();
+    QueueBattleDisplayAndStageFadeIn();
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_LOAD_COMMON_RESOURCES, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
+    QueueBattleEnemyModelLoads();
+    QueueBattleActionCallback(MarkBattleReadyForEntitySetup);
 }
 
-/**
- * @brief Transition to battle active state.
- *
- * Calls animation setup, entity init, position calculation, and queues
- * sound/SFX commands. Sets entity state to 2 (active).
- */
-void func_8009A160(void) {
-    func_800A7B48();
-    func_800A6D30();
-    func_8009A638();
-    func_8009A928();
-    func_8009A74C();
-    func_8009AF14(func_800D0F74);
-    func_800A69BC();
-    func_8009B134(112, 128, 0);
-    func_8009AF14(func_8009ABE4);
-    D_800ED148.header.unk4 = 2;
+void QueueBattleInitialEntitySetup(void) {
+    InitializeBattleFormationEnemies();
+    InitializeBattleOpeningFormation();
+    QueueBattleInitialEnemyFormation();
+    QueueBattlePartyModelLoads();
+    QueueBattlePartyPlacement();
+    QueueBattleActionCallback(QueueBattleHudDisplayRequest);
+    QueueBattleOpeningFormationNotice();
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_WAIT_FOR_ACTION_ANIMATION, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
+    QueueBattleActionCallback(MarkBattleReadyToBeginUpdate);
+    g_battleSystem.header.battlePhase = BATTLE_PHASE_WAIT_FOR_BATTLE_UPDATE;
 }
 
-/**
- * @brief Transition to post-battle state.
- *
- * Sets @c unk12EA, calls victory/result handlers, initializes idle
- * animations, then sets @c unk5C2 and entity state to @c 4. The TU-wide
- * @c volatile on @c D_800ED148 keeps the stores from being moved into
- * @c jal delay slots.
- */
-void func_8009A1E0(void) {
-    D_800ED148.unk12EA = 1;
-    func_800AE6C0();
-    func_800A97D4();
-    func_8009A254();
-    D_800ED148.unk5C2 = 1;
-    func_800B1ACC();
-    func_800B2084();
-    func_800B2024();
-    D_800ED148.header.unk4 = 4;
+void BeginBattleUpdatePhase(void) {
+    g_battleSystem.pauseAllowed = 1;
+    RefreshBattleTargetMasksIncludingKo();
+    ClearSharedBattleAiVariables();
+    QueueBattleEnemyInitializationAiScripts();
+    g_battleSystem.atbUpdatesEnabled = 1;
+    TryQueueBattleOpeningOdinSummon();
+    TryQueueBattleOpeningGilgameshSummon();
+    ResetBattleAutoSummonTimer();
+    g_battleSystem.header.battlePhase = BATTLE_PHASE_UPDATE;
 }
 
-/**
- * @brief Initialize idle animations for all active entities.
- *
- * Iterates 7 entities (stride 0xD0). For each with flags (0x8C) having
- * bits 0x1 and 0x10 set but not 0x80, triggers idle animation via
- * func_800A59AC.
- */
-void func_8009A254(void) {
-    s32 i;
+void QueueBattleEnemyInitializationAiScripts(void) {
+    s32 entitySlotIndex;
 
-    for (i = 0; i < 7; i++) {
-        if ((D_800ED148.entities[i].controlFlags & 1) && (D_800ED148.entities[i].controlFlags & 0x10) && !(D_800ED148.entities[i].controlFlags & 0x80)) {
-            func_800A59AC(i, 0, 0);
+    for (entitySlotIndex = 0; entitySlotIndex < BATTLE_AI_ENTITY_SLOT_COUNT; entitySlotIndex++) {
+        if ((g_battleSystem.entities[entitySlotIndex].controlFlags & CTRL_ACTIVE)
+            && (g_battleSystem.entities[entitySlotIndex].controlFlags & BATTLE_AI_ENTITY_ENEMY)
+            && !(g_battleSystem.entities[entitySlotIndex].controlFlags & BATTLE_AI_ENTITY_ACTION_DISABLED)) {
+            QueueBattleAiScriptEvent(entitySlotIndex, BATTLE_AI_SCRIPT_INITIALIZATION, BATTLE_AI_QUEUE_DEFAULT_PATH);
         }
     }
 }
 
-/**
- * @brief Get battle animation active flag from D_800ED148+0x12E9.
- * @return The byte at offset 0x12E9 in the battle state array.
- */
-u32 func_8009A2E0(void) {
-    return D_800ED148.unk12E9;
+u32 IsBattlePaused(void) {
+    return g_battleSystem.paused;
 }
 
-/**
- * @brief Get battle animation sequence flag from D_800ED148+0x12EA.
- * @return The byte at offset 0x12EA in the battle state array.
- */
-u32 func_8009A2F4(void) {
-    return D_800ED148.unk12EA;
+u32 IsBattlePauseAllowed(void) {
+    return g_battleSystem.pauseAllowed;
 }
 
-/**
- * @brief Drain pending animation commands while the sequence flag is set.
- *
- * If unk12EA is set, repeatedly checks func_800CEDA4 (returns nonzero while
- * commands remain): sets unk12E9 to 1 and yields via func_8009B690 each
- * iteration. On loop exit, clears unk12E9, yields once more, then runs
- * func_800B26B8 to finalize the animation phase.
- */
-void func_8009A308(void) {
-    if (D_800ED148.unk12EA != 0) {
-        while (func_800CEDA4() != 0) {
-            D_800ED148.unk12E9 = 1;
-            func_8009B690();
+void WaitForBattleUnpauseAndUpdateFrame(void) {
+    if (g_battleSystem.pauseAllowed != 0) {
+        while (IsBattleUiPaused() != 0) {
+            g_battleSystem.paused = 1;
+            UpdateBattleLoopCdRead();
         }
     }
 
-    D_800ED148.unk12E9 = 0;
-    func_8009B690();
-    func_800B26B8();
+    g_battleSystem.paused = 0;
+    UpdateBattleLoopCdRead();
+    UpdateAndRenderBattleFrame();
 }
 
-/**
- * @brief Queue a battle music command.
- *
- * Plays sound ID 0x3EA at volume 0x80, then stores D_800EDE24 value
- * into the returned command buffer.
- */
-void func_8009A38C(void) {
-    SoundCmd *cmd = func_8009B134(1002, 128, 0);
-    cmd->unk0 = D_800ED148.unkCDC;
+void QueueBattleStageOverlayLoad(void) {
+    BattleActionQueueArguments *arguments =
+        QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_LOAD_STAGE_OVERLAY, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
+
+    arguments->stageResourceId = g_battleSystem.formation.stageId;
 }
 
-/**
- * @brief Play two startup sound effects.
- *
- * Plays sound ID 1 and sound ID 0x3EB, both at volume 0x80.
- */
-void func_8009A3BC(void) {
-    func_8009B134(1, 128, 0);
-    func_8009B134(1003, 128, 0);
+void QueueBattleDisplayAndStageFadeIn(void) {
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_ENABLE_DISPLAY, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_INITIALIZE_STAGE_AND_FADE_IN, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
 }
 
 /**
  * @brief Show the countdown timer in battle if the field was showing it.
  *
- * If bit 2 of g_battleConfig.unk2 is set (DISPTIMER sets it), calls
+ * If bit 2 of g_battleConfig.battleFlags is set (DISPTIMER sets it), calls
  * setHudBrightness(0x1000) and setCountdownVisible(1).
  */
-void func_8009A3F4(void) {
-    if (g_battleConfig.unk2 & 4) {
-        setHudBrightness(0x1000);
+void ShowBattleCountdownIfEnabled(void) {
+    if (g_battleConfig.battleFlags & BATTLE_FLAG_COUNTDOWN) {
+        setHudBrightness(BRIGHTNESS_NORMAL);
         setCountdownVisible(1);
     }
 }
 
-/**
- * @brief Queue an attack-hit sound for a slot with a custom hit-type lookup.
- *
- * Plays sound 0x66 (channel 0x80) anchored at the battle unit in slot @p idx
- * and writes both the slot index and the @p off-th entry of the hit-type
- * table at @c D_800ED158+0xD04 into the returned command buffer.
- *
- * @param idx Battle-unit slot index.
- * @param off Hit-type table index.
- */
-void func_8009A42C(s32 idx, s32 off) {
-    SoundCmd *cmd = func_8009B134(102, 128, &D_800ED148.entities[idx]);
-    cmd->unk0 = idx;
-    cmd->unk2.hword = D_800ED148.unkD14[off];
+void QueueBattleEnemyModelLoad(s32 entitySlotIndex, s32 formationSlotIndex) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
+
+    commandData.entity = &g_battleSystem.entities[entitySlotIndex];
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_LOAD_ENTITY_MODEL, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
+    arguments->modelLoad.slotIndex = entitySlotIndex;
+    arguments->modelLoad.modelId = g_battleSystem.formation.modelIds[formationSlotIndex];
 }
 
-/**
- * @brief Queue hit-reaction sounds for all active party members.
- *
- * Iterates 8 slots checking D_800ED148+0xD5C. For each active slot,
- * calls func_8009A42C with sequential sound IDs starting at 3.
- */
-void func_8009A4A4(void) {
-    s32 cmdId = 3;
-    s32 i;
+void QueueBattleEnemyModelLoads(void) {
+    s32 entitySlotIndex = BATTLE_PARTY_SLOT_COUNT;
+    s32 formationSlotIndex;
 
-    for (i = 0; i < 8; i++) {
-        if (D_800ED148.unkD5C[i]) {
-            func_8009A42C(cmdId, i);
-            cmdId++;
+    for (formationSlotIndex = 0; formationSlotIndex < BATTLE_FORMATION_SLOT_COUNT; formationSlotIndex++) {
+        if (g_battleSystem.formationSlotActive[formationSlotIndex]) {
+            QueueBattleEnemyModelLoad(entitySlotIndex, formationSlotIndex);
+            entitySlotIndex++;
         }
     }
 }
 
-s32 func_8009A514(s32 arg0, s32 arg1) {
-    s32 result = arg0 & 1 << arg1;
-    
-    return result != 0? 1 : 0;
+s32 TestBattleFormationMaskBit(s32 formationMask, s32 slotBitIndex) {
+    s32 maskedBit = formationMask & (1 << slotBitIndex);
+
+    return maskedBit != 0 ? 1 : 0;
 }
 
-/**
- * @brief Stage an entity attack: snapshot, play sound 0x67, set hit type and position.
- *
- * Snapshots entity state via func_8009AFF0 and func_800A1CFC, then plays
- * sound 0x67 targeting the entity. Stores idx + flag (cmd->unk2.b.lo = 1,
- * .b.hi = 1 if entity controlFlags bit 1 set, else 0). Then copies the
- * @p off-th hit-type byte (@c D_800ED148.unkD14) into @c entity->comFileId
- * and the @p off-th position (@c D_800ED148.unkCE4) into @c entity->animParam1/2/3.
- *
- * @param idx Entity slot index.
- * @param off Source entity index for the hit-type / position lookup.
- */
-void func_8009A528(s32 idx, s32 off) {
-    SoundCmd *cmd;
+void QueueBattleFormationEnemyInitialization(s32 entitySlotIndex, s32 formationSlotIndex) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
 
-    func_8009AFF0(idx);
-    func_800A1CFC(idx);
-    cmd = func_8009B134(103, 128, &D_800ED148.entities[idx]);
-    cmd->unk0 = idx;
-    cmd->unk2.b.lo = 1;
+    SnapshotBattleEntityModelStatuses(entitySlotIndex);
+    ClearBattleSlotIfKoOrEjected(entitySlotIndex);
+    commandData.entity = &g_battleSystem.entities[entitySlotIndex];
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_INITIALIZE_ENTITY, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
+    arguments->modelSetup.slotIndex = entitySlotIndex;
+    arguments->modelSetup.defaultScriptId = BATTLE_ANIMATION_SCRIPT_IDLE;
     
-    if (D_800ED148.entities[idx].controlFlags & 2) {
-        cmd->unk2.b.hi = 1;
+    if (g_battleSystem.entities[entitySlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_INITIALLY_HIDDEN) {
+        arguments->modelSetup.flags = BATTLE_MODEL_SETUP_START_HIDDEN;
     } 
     
     else {
-        cmd->unk2.b.hi = 0;
+        arguments->modelSetup.flags = 0;
     }
 
-    D_800ED148.entities[idx].comFileId = D_800ED148.unkD14[off];
-    D_800ED148.entities[idx].animParam1 = D_800ED148.unkCE4[off].x;
-    D_800ED148.entities[idx].animParam2 = D_800ED148.unkCE4[off].y;
-    D_800ED148.entities[idx].animParam3 = D_800ED148.unkCE4[off].z;
+    g_battleSystem.entities[entitySlotIndex].comFileId = g_battleSystem.formation.modelIds[formationSlotIndex];
+    g_battleSystem.entities[entitySlotIndex].modelPosition.x = g_battleSystem.formation.positions[formationSlotIndex].x;
+    g_battleSystem.entities[entitySlotIndex].modelPosition.y = g_battleSystem.formation.positions[formationSlotIndex].y;
+    g_battleSystem.entities[entitySlotIndex].modelPosition.z = g_battleSystem.formation.positions[formationSlotIndex].z;
 }
 
-/**
- * @brief Queue attack animations for all active party members.
- *
- * Iterates 8 slots checking D_800ED148+0xD5C. For each active slot,
- * calls func_8009A528 with sequential command IDs starting at 3.
- */
-void func_8009A638(void) {
-    s32 cmdId = 3;
-    s32 i;
+void QueueBattleInitialEnemyFormation(void) {
+    s32 entitySlotIndex = BATTLE_PARTY_SLOT_COUNT;
+    s32 formationSlotIndex;
 
-    for (i = 0; i < 8; i++) {
-        if (D_800ED148.unkD5C[i]) {
-            func_8009A528(cmdId, i);
-            cmdId++;
+    for (formationSlotIndex = 0; formationSlotIndex < BATTLE_FORMATION_SLOT_COUNT; formationSlotIndex++) {
+        if (g_battleSystem.formationSlotActive[formationSlotIndex]) {
+            QueueBattleFormationEnemyInitialization(entitySlotIndex, formationSlotIndex);
+            entitySlotIndex++;
         }
     }
 }
 
-/**
- * @brief Queue a return-to-position animation for an entity.
- *
- * Snapshots animation state via @c func_800A240C / @c func_8009AFF0 /
- * @c func_800A1AB8 with the entity's @c status / @c flags / @c currentHp,
- * then plays sound @c 0x67 with both parameter bytes cleared.
- *
- * @note The local @c entities cache for the middle @c func_800A1AB8 call
- * shifts gcc's @c s2/s3 register allocation to match the target.
- *
- * @param idx Entity slot index.
- */
-void func_8009A6A8(s32 idx) {
-    SoundCmd *cmd;
+void QueueBattleEntityInitialization(s32 entitySlotIndex) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
 
-    func_800A240C(idx, D_800ED148.entities[idx].currentHp, &D_800ED148.entities[idx].status);
-    func_8009AFF0(idx);
-    func_800A1AB8(idx, D_800ED148.entities[idx].status, D_800ED148.entities[idx].flags);
-    cmd = func_8009B134(103, 128, &D_800ED148.entities[idx]);
-    cmd->unk0 = idx;
-    cmd->unk2.b.lo = 0;
-    cmd->unk2.b.hi = 0;
+    RefreshBattleHpThresholdFlags(entitySlotIndex, g_battleSystem.entities[entitySlotIndex].currentHp, &g_battleSystem.entities[entitySlotIndex].status);
+    SnapshotBattleEntityModelStatuses(entitySlotIndex);
+    ApplyBattlePartyMemberStatusChanges(entitySlotIndex, g_battleSystem.entities[entitySlotIndex].status, g_battleSystem.entities[entitySlotIndex].flags);
+    commandData.entity = &g_battleSystem.entities[entitySlotIndex];
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_INITIALIZE_ENTITY, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
+    arguments->modelSetup.slotIndex = entitySlotIndex;
+    arguments->modelSetup.defaultScriptId = 0;
+    arguments->modelSetup.flags = 0;
 }
 
-/**
- * @brief Lay out party-side battle slots and play the start-of-encounter sound.
- *
- * Counts active entities in the first 3 slots (those with @c comFileId
- * != @c 0xFF), plays sound @c 0xD at volume @c 0x80, then iterates the same
- * 3 slots calling @c func_8009A6A8 for each active one. For each, clears
- * @c animParam2 (y) and sets @c animParam1 (x) / @c animParam3 (z) from a
- * lookup table chosen by the active count: @c D_800E3CA4 (count == 1),
- * @c D_800E3CA8 (count == 2), @c D_800E3CB0 (count == 3). Other counts
- * leave the position fields alone.
- *
- * @note Caching @c &D_800ED148.entities[i] into a local @c BattleEntity*
- * inside the loop is required for matching codegen (same pattern as
- * @c func_8009A6A8).
- */
-void func_8009A74C(void) {
-    s32 activeCount;
-    s32 posIdx;
-    s32 i;
+void QueueBattlePartyPlacement(void) {
+    s32 activePartyMemberCount;
+    s32 positionIndex;
+    s32 partySlotIndex;
 
-    activeCount = 0;
-    for (i = 0; i < 3; i++) {
-        if (D_800ED148.entities[i].comFileId != 255) {
-            activeCount++;
+    activePartyMemberCount = 0;
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        if (g_battleSystem.entities[partySlotIndex].comFileId != BATTLE_INVALID_ENTITY_SLOT) {
+            activePartyMemberCount++;
         }
     }
 
-    func_8009B134(13, 128, 0);
-    posIdx = 0;
-    for (i = 0; i < 3; i++) {
-        if (D_800ED148.entities[i].comFileId != 255) {
-            func_8009A6A8(i);
-            D_800ED148.entities[i].animParam2 = 0;
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_EXPAND_ANIMATION_PACKET_BUFFER, BATTLE_QUEUE_PRIORITY_NORMAL, 0);
+    positionIndex = 0;
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        if (g_battleSystem.entities[partySlotIndex].comFileId != BATTLE_INVALID_ENTITY_SLOT) {
+            QueueBattleEntityInitialization(partySlotIndex);
+            g_battleSystem.entities[partySlotIndex].modelPosition.y = 0;
             
-            switch (activeCount) {
+            switch (activePartyMemberCount) {
                 case 1:
-                    D_800ED148.entities[i].animParam1 = D_800E3CA4[0];
-                    D_800ED148.entities[i].animParam3 = D_800E3CA4[1];
+                    g_battleSystem.entities[partySlotIndex].modelPosition.x = g_battleSinglePartyStartPosition.x;
+                    g_battleSystem.entities[partySlotIndex].modelPosition.z = g_battleSinglePartyStartPosition.z;
                     break;
 
                 case 2:
-                    D_800ED148.entities[i].animParam1 = D_800E3CA8[posIdx].x;
-                    D_800ED148.entities[i].animParam3 = D_800E3CA8[posIdx].z;
-                    posIdx++;
+                    g_battleSystem.entities[partySlotIndex].modelPosition.x = g_battleDuoPartyStartPositions[positionIndex].x;
+                    g_battleSystem.entities[partySlotIndex].modelPosition.z = g_battleDuoPartyStartPositions[positionIndex].z;
+                    positionIndex++;
                     break;
                     
                 case 3:
-                    D_800ED148.entities[i].animParam1 = D_800E3CB0[posIdx].x;
-                    D_800ED148.entities[i].animParam3 = D_800E3CB0[posIdx].z;
-                    posIdx++;
+                    g_battleSystem.entities[partySlotIndex].modelPosition.x = g_battleTrioPartyStartPositions[positionIndex].x;
+                    g_battleSystem.entities[partySlotIndex].modelPosition.z = g_battleTrioPartyStartPositions[positionIndex].z;
+                    positionIndex++;
                     break;
             }
         }
     }
 }
 
-/**
- * @brief Queue a damage/heal visual effect sound for an entity slot.
- *
- * Plays sound 0x66 (channel 0x80) targeting the entity at slot @p idx
- * (208-byte stride into @c D_800ED158) and stores the slot index plus
- * the linked-entity byte at +0xBB as the sound's command parameters.
- *
- * @param idx Entity slot index.
- */
-void func_8009A8B4(s32 idx) {
-    SoundCmd *cmd = func_8009B134(102, 128, &D_800ED148.entities[idx]);
-    cmd->unk0 = idx;
-    cmd->unk2.hword = D_800ED148.entities[idx].comFileId;
+void QueueBattlePartyMemberModelLoad(s32 partySlotIndex) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
+
+    commandData.entity = &g_battleSystem.entities[partySlotIndex];
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_LOAD_ENTITY_MODEL, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
+    arguments->modelLoad.slotIndex = partySlotIndex;
+    arguments->modelLoad.modelId = g_battleSystem.entities[partySlotIndex].comFileId;
 }
 
-/**
- * @brief Queue damage sounds for all entities with linked targets.
- *
- * Iterates 3 entity slots. For each with CB != 0xFF, calls
- * func_8009A8B4 to queue the damage sound.
- */
-void func_8009A928(void) {
-    s32 i;
+void QueueBattlePartyModelLoads(void) {
+    s32 partySlotIndex;
 
-    for (i = 0; i < 3; i++) {
-        if (D_800ED148.entities[i].comFileId != 255) {
-            func_8009A8B4(i);
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        if (g_battleSystem.entities[partySlotIndex].comFileId != PARTY_SLOT_EMPTY) {
+            QueueBattlePartyMemberModelLoad(partySlotIndex);
         }
     }
 }
 
-/**
- * @brief Drain a single pending trigger keyed against the given target.
- *
- * Walks the battle-unit slots looking for the next slot whose `key`
- * field matches `target`. When found, dispatches func_800A59AC with
- * the slot's `type` (skipping the call when type == 2 and the previous
- * slot's status bit 0 is set), then clears the slot's type/key fields
- * and exits. Slot 0 is the "self" slot and is never matched against.
- * @param target Trigger key to find and clear.
- */
-void func_8009A990(s32 arg0) {  
-    s32 i;
+static void ProcessBattleAiTriggerBySequence(s32 triggerSequence) {
+    s32 entitySlotIndex;
 
-    for (i = 0; i < 7; i++) {
-        if (D_800ED148.entities[i].trigKey == arg0) {
-            if (D_800ED148.entities[i].trigType != 0) {
-                if (D_800ED148.entities[i].trigType == 2) {
-                    if (!(D_800ED148.entities[i].status & 1)) {
-                        func_800A59AC(i, D_800ED148.entities[i].trigType, 0);
+    for (entitySlotIndex = 0; entitySlotIndex < BATTLE_AI_ENTITY_SLOT_COUNT; entitySlotIndex++) {
+        if (g_battleSystem.entities[entitySlotIndex].aiTriggerSequence == triggerSequence) {
+            if (g_battleSystem.entities[entitySlotIndex].pendingAiScriptType != 0) {
+                if (g_battleSystem.entities[entitySlotIndex].pendingAiScriptType == BATTLE_AI_SCRIPT_COUNTER) {
+                    if (!(g_battleSystem.entities[entitySlotIndex].status & STATUS_KO)) {
+                        QueueBattleAiScriptEvent(entitySlotIndex, g_battleSystem.entities[entitySlotIndex].pendingAiScriptType,
+                                                 BATTLE_AI_QUEUE_DEFAULT_PATH);
                     }
+                } else {
+                    QueueBattleAiScriptEvent(entitySlotIndex, g_battleSystem.entities[entitySlotIndex].pendingAiScriptType,
+                                             BATTLE_AI_QUEUE_DEFAULT_PATH);
                 }
 
-                else {
-                    func_800A59AC(i, D_800ED148.entities[i].trigType, 0);
-                }
-
-                D_800ED148.entities[i].trigKey = 0;
-                D_800ED148.entities[i].trigType = 0;
+                g_battleSystem.entities[entitySlotIndex].aiTriggerSequence = 0;
+                g_battleSystem.entities[entitySlotIndex].pendingAiScriptType = 0;
                 return;
             }
         }
     }
 }
 
-/**
- * @brief Process all pending deferred damage triggers.
- *
- * If g_battleConfig.result is zero, checks animation state and processes each
- * pending trigger type via func_8009A990.
- */
-void func_8009AA2C(void) {
-    s32 i;
+static void ProcessPendingBattleAiTriggers(void) {
+    s32 triggerSequence;
 
-    if ((g_battleConfig.result == BATTLE_RESULT_UNDETERMINED) && ((D_800ED148.unk12F9 == 1) || ((func_800AE730() != 255) && (func_800AE788() != 255)))) {
-        for (i = 0; i < D_800ED148.unk12F8; i++) {
-            func_8009A990(i);
+    if (g_battleConfig.result == BATTLE_RESULT_UNDETERMINED &&
+        (g_battleSystem.battleEndCheckDeferred == 1 ||
+         (FindFirstUndefeatedBattlePartySlot() != BATTLE_INVALID_ENTITY_SLOT && FindFirstUndefeatedBattleEnemySlot() != BATTLE_INVALID_ENTITY_SLOT))) {
+        for (triggerSequence = 0; triggerSequence < g_battleSystem.aiTriggerCount; triggerSequence++) {
+            ProcessBattleAiTriggerBySequence(triggerSequence);
         }
     }
 }
 
-/**
- * @brief Timer-based sound effect callback.
- *
- * Decrements a timer at offset 0x8 in the task entry. When timer
- * reaches zero, plays sound 0x4 at volume 0xF0, and conditionally
- * plays a timed sound via sndCmdC1 if condition 0x1BD == 3.
- * @param a0 Task queue slot index (multiplied by 0x10).
- */
-void func_8009AAC4(s32 arg0) {
-    TaskEntry* data = &D_800ED148.taskData[arg0];
+void UpdateBattleEndTransitionTask(s32 taskIndex) {
+    TaskEntry *taskEntry = &g_battleSystem.taskData[taskIndex];
 
-    if (data->timer == 0) {
-        func_8009B134(4, 240, 0);
-        if (D_800ED148.unk1301 == 3) {
-            sndCmdC1(D_8005F11C, 60, 0);
+    if (taskEntry->timer == 0) {
+        QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_FADE_OUT_SCREEN, BATTLE_QUEUE_PRIORITY_HIGH, 0);
+
+        if (g_battleSystem.endOrReplacement.battleEndMode == BATTLE_END_MODE_DEFEAT) {
+            sndCmdC1(g_musicSequenceHandle, BATTLE_END_MUSIC_FADE_DURATION, BATTLE_MUSIC_VOLUME_SILENT);
         }
 
-        data->done = 1;
+        taskEntry->done = BATTLE_LOGIC_TASK_DONE;
     }
 
-    data->timer--;
+    taskEntry->timer--;
 }
 
-/**
- * @brief Schedule a timer-based sound effect.
- *
- * Queues func_8009AAC4 as a task callback via func_8009B3D0, then
- * stores the given duration into the task's timer field.
- * @param a0 Duration in frames for the timer.
- */
-void func_8009AB54(s32 arg0) {
-    TaskEntry* data = &D_800ED148.taskData[func_8009B3D0(&func_8009AAC4)];
-    data->timer = arg0;
+static void ScheduleBattleEndTransition(s32 delayFrames) {
+    TaskEntry *taskEntry = &g_battleSystem.taskData[AllocateBattleLogicTask(&UpdateBattleEndTransitionTask)];
+    taskEntry->timer = delayFrames;
 }
 
-/**
- * @brief Conditionally run startup sequence if battle state is idle.
- *
- * If D_800ED148 word 0 is zero, calls a chain of initialization
- * functions: func_800AECD4, func_800AED30, func_800AEC04,
- * func_800AED9C, func_800AEB50.
- */
-void func_8009AB98(void) {
-    if (D_800ED148.header.unk0 == 0) {
-        func_800AECD4();
-        func_800AED30();
-        func_800AEC04();
-        func_800AED9C();
-        func_800AEB50();
+static void CheckBattleEndConditions(void) {
+    if (g_battleSystem.header.actionProcessingLocked == 0) {
+        TryQueueBattleAiGameOver();
+        TryQueueBattlePartyDefeat();
+        TryQueueBattleTimeUp();
+        TryQueueBattleVictory();
+        TryQueueBattleEscapeSequence();
     }
 }
 
-/**
- * @brief Set entity state to 3 (victory/win).
- *
- * Writes value 3 to D_800ED148 offset 0x4 (entity state field).
- */
-void func_8009ABE4(void) {
-    D_800ED148.header.unk4 = 3;
+static void MarkBattleReadyToBeginUpdate(void) {
+    g_battleSystem.header.battlePhase = BATTLE_PHASE_BEGIN_BATTLE_UPDATE;
 }
 
-/**
- * @brief Set entity state to 1 (active/ready).
- *
- * Writes value 1 to D_800ED148 offset 0x4 (entity state field).
- *
- */
-void func_8009ABFC(void) {
-    D_800ED148.header.unk4 = 1;
+static void MarkBattleReadyForEntitySetup(void) {
+    g_battleSystem.header.battlePhase = BATTLE_PHASE_SET_UP_ENTITIES;
 }
 
-/**
- * @brief Wrapper for func_800A30E4.
- *
- * Simple pass-through call to the animation processing function.
- */
-void func_8009AC14(void) {
-    func_800A30E4();
+static void ResetBattleActionQueueCallback(void) {
+    ResetBattleActionQueueIndices();
 }
 
-/**
- * @brief Reset battle state and reinitialize animation engine.
- *
- * Clears entity state word, calls func_8009AA2C (deferred triggers),
- * func_800A30E4 (animation), and func_800A79A0 (state reset).
- */
-void func_8009AC34(void) {
-    D_800ED148.header.unk0 = 0;
-    func_8009AA2C();
-    func_800A30E4();
-    func_800A79A0();
+static void FinishBattleAction(void) {
+    g_battleSystem.header.actionProcessingLocked = 0;
+    ProcessPendingBattleAiTriggers();
+    ResetBattleActionQueueIndices();
+    RefreshBattlePartyAndDrawOptions();
 }
 
-/**
- * @brief Full reset with entity-specific reinitialization.
- *
- * Clears entity state, calls func_8009AA2C, func_800A30E4,
- * func_800A79A0, then reads entity index from offset 0xF and
- * calls func_800AF8A4 with it.
- */
-void func_8009AC68(void) {
-    D_800ED148.header.unk0 = 0;
-    func_8009AA2C();
-    func_800A30E4();
-    func_800A79A0();
-    func_800AF8A4(D_800ED148.header.entityRef);
+static void CompleteBattleActorTurn(void) {
+    g_battleSystem.header.actionProcessingLocked = 0;
+    ProcessPendingBattleAiTriggers();
+    ResetBattleActionQueueIndices();
+    RefreshBattlePartyAndDrawOptions();
+    ResetBattleEntityAtbAndTurnRequests(g_battleSystem.header.activeActorSlotIndex);
 }
 
-/**
- * @brief Conditional reset based on entity activity check.
- *
- * Reads entity type from D_800ED157, checks via func_800B1930.
- * If inactive, calls func_8009AC68 for full reset.
- */
-void func_8009ACB4(void) {
-    if (func_800B1930(D_800ED148.header.entityRef) == 0) {
-        func_8009AC68();
+static void ProcessBattleTurnEndDamage(void) {
+    if (QueueBattleTurnEndDamage(g_battleSystem.header.activeActorSlotIndex) == 0) {
+        CompleteBattleActorTurn();
     }
 }
 
-/**
- * @brief Initialize battle entities for a new round.
- *
- * Sets state bytes @c unk12E8 = 2, @c entities[0].control = 0,
- * @c unk12FD = 1, @c unk12EA = 0, @c unk5C2 = 0, then iterates the
- * first 3 entity slots calling @c func_800A6288 and clearing bit 31
- * of each entity's flags. Finally calls @c func_800A62B0.
- */
-void func_8009ACEC(void) {
-    s32 i;
-    
-    D_800ED148.unk12E8 = 2;
-    D_800ED148.header.control = 0;
-    D_800ED148.unk12FD = 1;
-    D_800ED148.unk12EA = 0;
-    D_800ED148.unk5C2 = 0;
-    
-    for (i = 0; i < 3; i++) {
-        func_800A6288(i);
-        D_800ED148.entities[i].flags &= ~(1 << 31);
+void LockBattleActionsAndDisableUi(void) {
+    s32 partySlotIndex;
+
+    g_battleSystem.escapeState = BATTLE_ESCAPE_LOCKED;
+    g_battleSystem.header.cannotEscapeNoticePending = 0;
+    g_battleSystem.actionUpdatesSuspended = 1;
+    g_battleSystem.pauseAllowed = 0;
+    g_battleSystem.atbUpdatesEnabled = 0;
+
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        QueueBattlePartyMemberNotReady(partySlotIndex);
+        g_battleSystem.entities[partySlotIndex].flags &= ~BATTLE_STATUS_GF_SUMMONING;
     }
 
-    func_800A62B0();
+    QueueBattleUiTaskDisable();
 }
 
-/**
- * @brief Set battle round timer based on speed setting.
- *
- * Reads D_800EE449 (speed setting 0-3) and maps to frame counts:
- * 0 or 3 -> 60, 1 -> 30, 2 -> 40. Schedules a timer via func_8009AB54
- * (passing frames - 15) and stores the frame count into D_800ED148.entities[0].timer.
- */
-void func_8009AD7C(void) {
-    s32 frames;
-    switch (D_800ED148.unk1301) {
-        case 0:
-            frames = 60;
+void StartBattleEndTimer(void) {
+    s32 durationFrames;
+
+    switch (g_battleSystem.endOrReplacement.battleEndMode) {
+        case BATTLE_END_MODE_VICTORY:
+            durationFrames = BATTLE_END_DURATION_VICTORY;
             break;
 
-        case 1:
-            frames = 30;
+        case BATTLE_END_MODE_VICTORY_WITHOUT_SEQUENCE:
+            durationFrames = BATTLE_END_DURATION_VICTORY_WITHOUT_SEQUENCE;
             break;
 
-        case 2:
-            frames = 40;
+        case BATTLE_END_MODE_ESCAPE:
+            durationFrames = BATTLE_END_DURATION_ESCAPE;
             break;
 
-        case 3:
-            frames = 60;
+        case BATTLE_END_MODE_DEFEAT:
+            durationFrames = BATTLE_END_DURATION_DEFEAT;
             break;
     }
 
-    func_8009AB54(frames - 15);
-    D_800ED148.header.timer = frames;
+    ScheduleBattleEndTransition(durationFrames - BATTLE_END_TRANSITION_LEAD_FRAMES);
+    g_battleSystem.header.endTimer = durationFrames;
 }
 
-/**
- * @brief Dispatch a battle transition command.
- *
- * Codes 5..10 map to a fixed set of transition entry points. Code 5 marks
- * the battle state field at offset 0 with value 1 (signalling a primed
- * transition); codes 6..10 each schedule one of five callbacks via
- * func_8009AF14 to be run as the next phase. Out-of-range codes are
- * silently ignored.
- * @param cmd Transition code in the range 5..10.
- */
-void func_8009AE08(s32 cmd) {
-    switch (cmd) {
-        case 5:
-            D_800ED148.header.unk0 = 1;
+void DispatchBattleActionTransition(s32 transition) {
+    switch (transition) {
+        case BATTLE_TRANSITION_PREPARE_ACTION:
+            g_battleSystem.header.actionProcessingLocked = 1;
             break;
 
-        case 6:
-            func_8009AF14(func_8009AC14);
+        case BATTLE_TRANSITION_WAIT_FOR_ACTION:
+            QueueBattleActionCallback(ResetBattleActionQueueCallback);
             break;
 
-        case 7:
-            func_8009AF14(func_8009AC34);
+        case BATTLE_TRANSITION_FINISH_ACTION:
+            QueueBattleActionCallback(FinishBattleAction);
             break;
 
-        case 8:
-            func_8009AF14(func_8009ACB4);
+        case BATTLE_TRANSITION_FINISH_TURN:
+            QueueBattleActionCallback(ProcessBattleTurnEndDamage);
             break;
 
-        case 9:
-            func_8009AF14(func_8009AC68);
+        case BATTLE_TRANSITION_COMPLETE_ACTOR_TURN:
+            QueueBattleActionCallback(CompleteBattleActorTurn);
             break;
-            
-        case 10:
-            func_8009AF14(func_8009ACEC);
+
+        case BATTLE_TRANSITION_LOCK_ACTIONS_AND_DISABLE_UI:
+            QueueBattleActionCallback(LockBattleActionsAndDisableUi);
             break;
     }
 }
 
-/**
- * @brief Update battle phase transition sound.
- *
- * If not in phase 2 and the current sound flag (unk12ED) differs from the
- * last played flag (unk12EE), plays one of two phase transition sounds at
- * volume 0xF0: sound 0x6C if unk12ED == 1, else sound 0x6D. Always copies
- * the current flag into the last-played slot.
- */
-void func_8009AE9C(void) {
-    if (D_800ED148.unk12E8 != 2 && D_800ED148.unk12ED != D_800ED148.unk12EE) {
-        if (D_800ED148.unk12ED == 1) {
-            func_8009B134(108, 240, 0);
-        } 
-        
-        else {
-            func_8009B134(109, 240, 0);
+void QueueBattleEscapeStanceChange(void) {
+    if (g_battleSystem.escapeState != BATTLE_ESCAPE_LOCKED && g_battleSystem.escapeInputActive != g_battleSystem.previousEscapeInputActive) {
+        if (g_battleSystem.escapeInputActive == 1) {
+            QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_BEGIN_ESCAPE_STANCE, BATTLE_QUEUE_PRIORITY_HIGH, 0);
+        } else {
+            QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_END_ESCAPE_STANCE, BATTLE_QUEUE_PRIORITY_HIGH, 0);
         }
     }
-    
-    D_800ED148.unk12EE = D_800ED148.unk12ED;
+
+    g_battleSystem.previousEscapeInputActive = g_battleSystem.escapeInputActive;
 }
 
-/**
- * @brief Schedule a callback function as a battle task.
- *
- * Wraps the given function pointer with sound ID 0xA at volume 0x80
- * by calling func_8009B134, effectively queueing it for execution.
- * @param a0 Function pointer to schedule as a task callback.
- */
-void func_8009AF14(void* callback) {
-    func_8009B134(10, 128, callback);
+void QueueBattleActionCallback(void (*callback)(void)) {
+    BattleActionQueueCommandData commandData;
+
+    commandData.actionCallback = callback;
+    QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_EXECUTE_CALLBACK, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
 }
 
-/**
- * @brief Queue a custom sound command with full parameters.
- *
- * Plays sound ID 8 at volume a3, then stores entity ID, flags,
- * and extra parameter into the command buffer.
- * @param a0 Entity data pointer for the command target.
- * @param a1 Entity ID to store in command.
- * @param a2 Flag byte 1.
- * @param a3 Volume / priority.
- * @param stack_arg Extra flag byte 2 (5th argument on stack).
- */
+void QueueBattleMessageCommand(u8 *text, s32 displayFrames, s32 displayPriority, s32 queuePriority, s32 windowIconId) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
 
-void func_8009AF3C(s32 arg0, s32 arg1, s32 arg2, s32 arg3, s32 arg4) {
-    SoundCmd* temp_v0;
-
-    temp_v0 = func_8009B134(8, arg3, arg0);
-    temp_v0->unk0 = arg1;
-    temp_v0->unk2.b.lo = arg2;
-    temp_v0->unk2.b.hi = arg4;
+    commandData.message = text;
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_DISPLAY_MESSAGE, queuePriority, commandData.rawData);
+    arguments->message.displayDuration = displayFrames;
+    arguments->message.displayPriority = displayPriority;
+    arguments->message.cornerIcon = windowIconId;
 }
 
-/**
- * @brief Queue a status effect animation command.
- *
- * Snapshots entity state via func_8009AFF0, then plays sound 0x75
- * at volume 0x80 targeting the entity. Stores entity index.
- * @param a0 Entity slot index.
- */
-void func_8009AF98(s32 idx) {
-    SoundCmd *cmd;
-    func_8009AFF0(idx);
-    cmd = func_8009B134(117, 128, &D_800ED148.entities[idx]);
-    cmd->unk0 = idx;
+void QueueBattleStatusModelRefresh(s32 slotIndex) {
+    BattleActionQueueArguments *arguments;
+    BattleActionQueueCommandData commandData;
+
+    SnapshotBattleEntityModelStatuses(slotIndex);
+    commandData.entity = &g_battleSystem.entities[slotIndex];
+    arguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_REFRESH_STATUS_MODEL_FLAGS, BATTLE_QUEUE_PRIORITY_NORMAL, commandData.rawData);
+    arguments->entity.slotIndex = slotIndex;
 }
 
-/**
- * @brief Snapshot entity animation state before a command.
- *
- * Mirrors @c entity->status into @c statusBackup and @c flags into
- * @c flagsBackup. For entity slots @c >= 3 (linked entities), also
- * consults @c BattleEntityData.immunityFlags through @c linkedPtr->data
- * and conditionally clears @c 0x40 from the backed-up status / @c 0x2000
- * from the backed-up flags.
- */
-void func_8009AFF0(s32 arg0) {
-    BattleEntityData* entityData;
+void SnapshotBattleEntityModelStatuses(s32 entitySlotIndex) {
+    BattleEntityData* enemyData;
 
-    D_800ED148.entities[arg0].statusBackup = D_800ED148.entities[arg0].status;
-    D_800ED148.entities[arg0].flagsBackup = D_800ED148.entities[arg0].flags;
-    
-    if (arg0 > 2) {
-        entityData = *D_800ED148.entities[arg0].entityData;
-        
-        if (entityData->immunityFlags & 1) {
-            D_800ED148.entities[arg0].statusBackup &= 0xFFBF;
+    g_battleSystem.entities[entitySlotIndex].modelPersistentStatus = g_battleSystem.entities[entitySlotIndex].status;
+    g_battleSystem.entities[entitySlotIndex].modelBattleStatus = g_battleSystem.entities[entitySlotIndex].flags;
+
+    if (entitySlotIndex >= BATTLE_PARTY_SLOT_COUNT) {
+        enemyData = *g_battleSystem.entities[entitySlotIndex].entityData;
+
+        if (enemyData->traitsAndStartingStatusFlags & BATTLE_ENEMY_INNATE_ZOMBIE) {
+            g_battleSystem.entities[entitySlotIndex].modelPersistentStatus &= ~STATUS_ZOMBIE;
         }
 
-        if (entityData->immunityFlags & 2) {
-            D_800ED148.entities[arg0].flagsBackup &= ~0x2000;
+        if (enemyData->traitsAndStartingStatusFlags & BATTLE_ENEMY_INNATE_FLYING) {
+            g_battleSystem.entities[entitySlotIndex].modelBattleStatus &= ~BATTLE_STATUS_FLOAT;
         }
     }
 }
 
-/**
- * @brief Queue an effect command with directional flag.
- *
- * Snapshots state, then plays sound 0x76 or 0x77 based on direction
- * flag, at volume 0xF0. Stores entity ID and two flag bytes.
- * @param a0 Entity slot index.
- * @param a1 Direction flag (0 = sound 0x76, nonzero = sound 0x77).
- * @param a2 Flag byte 1.
- * @param a3 Flag byte 2.
- */
-void func_8009B088(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
-    s32 snd;
-    SoundCmd* cmd;
+void QueueBattleStatusModelFlagChange(s32 slotIndex, s32 isBattleStatus, s32 statusIndex, s32 enabled) {
+    s32 commandId;
+    BattleActionQueueArguments *arguments;
 
-    func_8009AFF0(arg0);
-    snd = 119;
-    if (arg1 == 0) {
-        snd = 118;
+    SnapshotBattleEntityModelStatuses(slotIndex);
+    commandId = BATTLE_QUEUE_COMMAND_UPDATE_BATTLE_STATUS;
+    if (isBattleStatus == 0) {
+        commandId = BATTLE_QUEUE_COMMAND_UPDATE_PERSISTENT_STATUS;
     }
 
-    cmd = func_8009B134(snd, 240, 0);
-    cmd->unk0 = arg0;
-    cmd->unk2.b.lo = arg2;
-    cmd->unk2.b.hi = arg3;
+    arguments = QueueBattleActionCommand(commandId, BATTLE_QUEUE_PRIORITY_HIGH, 0);
+    arguments->status.slotIndex = slotIndex;
+    arguments->status.statusIndex = statusIndex;
+    arguments->status.enabled = enabled;
 }
 
-/**
- * @brief Conditionally play a timed sound effect.
- *
- * If bit 1 of g_battleConfig.unk2 is clear, plays a timed sound via
- * sndCmdC1 using D_8005F11C as the sound ID.
- * @param a0 Duration parameter for the timed sound.
- */
-void func_8009B0F8(s32 a0) {
-    if (!(g_battleConfig.unk2 & 2)) {
-        sndCmdC1(D_8005F11C, a0, 0);
+void FadeBattleMusicOutIfAllowed(s32 fadeDuration) {
+    if (!(g_battleConfig.battleFlags & BATTLE_CONFIG_FLAG_SKIP_VICTORY_SEQUENCE)) {
+        sndCmdC1(g_musicSequenceHandle, fadeDuration, BATTLE_MUSIC_VOLUME_SILENT);
     }
 }
 
-/**
- * @brief Queue a sound command and return a buffer for caller to fill.
- *
- * Sign-extends @p cmd from 16 bits, masks @p vol to 8 bits, then dispatches
- * via func_800B8564 to allocate a slot in the sound-command queue. The
- * returned pointer addresses a small command buffer whose layout depends on
- * @p cmd; the caller fills in entity / parameter words as appropriate.
- *
- * @param cmd Sound-command id (sign-extended s16).
- * @param vol Volume (low 8 bits).
- * @param entry Caller-supplied context pointer / value.
- * @return Pointer to the command buffer, or NULL if the queue is full.
- */
-
-SoundCmd* func_8009B134(s32 arg0, s32 arg1, void* unused) {
-    return func_800B8564(arg0, arg1);
+BattleActionQueueArguments *QueueBattleActionCommand(s32 commandId, s32 priority, u32 commandDataWord) {
+    return EnqueueBattleActionCommand(commandId, priority, commandDataWord);
 }
 
-/**
- * @brief Get next random value from shuffle buffer.
- *
- * Reads the current index from D_800EEBB0, uses it to index into
- * D_800EEBA8, increments the value at that position, then returns
- * the corresponding byte from D_80098030.
- * @return Random byte value from the lookup table.
- */
-s32 func_8009B15C(void) {
-    u8 index;
+s32 NextBattleRandomByte(void) {
+    u8 tableIndex;
 
-    index = D_800EEBA8[D_800EEBB0]++;
-    return D_80098030[index];
+    tableIndex = g_battleRandomCursors[g_battleRandomCursorIndex]++;
+    return g_battleRandomByteTable[tableIndex];
 }
 
-/**
- * @brief Initialize shuffle buffer with random permutation.
- *
- * Clears D_800EEBB0, fills 8-entry shuffle buffer D_800EEBA8 with
- * sequential random values from func_8009B15C, then sets D_800EEBB0
- * to the final value & 7.
- * @param a0 Initial seed value stored into each buffer entry.
- */
-void func_8009B198(s32 arg0) {
-    s32 i;
+void SeedBattleRandomCursors(s32 seed) {
+    s32 cursorIndex;
 
-    D_800EEBB0 = 0;
-    for (i = 0; i < 8; i++) {
-        D_800EEBA8[i] = arg0;
-        arg0 = func_8009B15C() & 0xFF;
+    g_battleRandomCursorIndex = 0;
+    for (cursorIndex = 0; cursorIndex < BATTLE_RANDOM_CURSOR_COUNT; cursorIndex++) {
+        g_battleRandomCursors[cursorIndex] = seed;
+        seed = NextBattleRandomByte() & BATTLE_RANDOM_BYTE_MAX;
     }
-    
-    D_800EEBB0 = func_8009B15C() & 7;  
+
+    g_battleRandomCursorIndex = NextBattleRandomByte() & (BATTLE_RANDOM_CURSOR_COUNT - 1);
 }
 
 /**
@@ -962,95 +706,62 @@ void func_8009B198(s32 arg0) {
  * stores @c 0xFF into @p head as the end-of-list sentinel.
  *
  * @param links Pointer to the @c TaskLink array (typically
- *              @c D_800ED148.taskLinks).
+ *              @c g_battleSystem.taskLinks).
  * @param head  Pointer to the head-index byte (typically
- *              @c &D_800ED148.taskHead).
+ *              @c &g_battleSystem.taskHead).
  * @param count Number of link nodes to clear.
  */
-void func_8009B208(TaskLink *links, u8 *head, s32 count) {
-    s32 i;
-    
-    for (i = 0; i < count; i++) {
-        links[i].unk2 = 0;
-        links[i].bwd = 0;
-        links[i].fwd = 0;
+
+
+void ResetBattleTaskLinks(TaskLink *links, u8 *headIndex, s32 linkCount) {
+    s32 linkIndex;
+
+    for (linkIndex = 0; linkIndex < linkCount; linkIndex++) {
+        links[linkIndex].unk2 = 0;
+        links[linkIndex].bwd = 0;
+        links[linkIndex].fwd = 0;
     }
 
-    *head = 255;
+    *headIndex = BATTLE_TASK_LINK_INVALID_INDEX;
 }
 
-/**
- * @brief Find first entry with value 0xFF in a buffer.
- *
- * Scans up to a1 entries (4-byte stride) looking for a0[0] == 0xFF.
- * Returns the index (as u8) of the matching entry.
- * @param a0 Pointer to buffer entries.
- * @param a1 Maximum number of entries to scan.
- * @return Index of the first 0xFF entry, or 0 if not found.
- */
-// TaskLink type is used as a generic 4 fields struct. This function seems to never be called
-u8 func_8009B238(TaskLink* arg0, s32 arg1) { 
-    s32 i;
+u8 FindBattleTaskTailLinkIndex(TaskLink *links, s32 linkCount) {
+    s32 linkIndex;
 
-    for (i = 0; i < arg1; i++) {
-        if (arg0[i].fwd == 255) {        
-            return i;
+    for (linkIndex = 0; linkIndex < linkCount; linkIndex++) {
+        if (links[linkIndex].fwd == BATTLE_TASK_LINK_INVALID_INDEX) {
+            return linkIndex;
         }
     }
-    
+
     return 0;
 }
 
-/**
- * @brief Find the tail of a linked-list task buffer.
- *
- * Scans up to @p a1 entries (4-byte stride) looking for one whose
- * backward-link byte (@c a0[1]) equals @c 0xFF (end-of-list sentinel).
- * Returns the index of that entry.
- *
- * @note Function has no callers in the decompiled codebase; the binary
- * still references it (possibly via indirect dispatch).
- *
- * @param a0 Pointer to buffer entries.
- * @param a1 Maximum number of entries to scan.
- * @return Index of the tail entry.
- */
-// TaskLink type is used as a generic 4 fields struct. This function seems to never be called
-s32 func_8009B270(TaskLink* arg0, s32 arg1) { 
-    s32 i;
+/* The search requires a head entry. */
+s32 FindBattleTaskHeadLinkIndex(TaskLink *links, s32 linkCount) {
+    s32 linkIndex;
 
-    for (i = 0; i < arg1; i++) {
-        if (arg0[i].bwd == 255) {        
-            return i;
+    for (linkIndex = 0; linkIndex < linkCount; linkIndex++) {
+        if (links[linkIndex].bwd == BATTLE_TASK_LINK_INVALID_INDEX) {
+            return linkIndex;
         }
     }
 }
 
-/**
- * @brief Allocate a task queue slot and link it.
- *
- * Finds an empty slot via func_8009B390, writes the source entry
- * data into it, and updates the doubly-linked list pointers.
- * @param a0 Pointer to task entry array.
- * @param a1 Pointer to head index.
- * @param a2 Number of slots.
- * @return Allocated slot index (as u8).
- */
-u32 func_8009B2A4(TaskLink* arg0, u8* taskHead, s32 arg2) {
-    s32 index;
+u32 AllocateBattleTaskLink(TaskLink *links, u8 *headIndex, s32 linkCount) {
+    s32 allocatedLinkIndex;
 
-    index = func_8009B390(arg0, arg2);
-    arg0[index].fwd = *taskHead;
-    arg0[index].bwd = 255;
-    arg0[index].unk2 = 0;
-    
+    allocatedLinkIndex = FindFreeBattleTaskLinkIndex(links, linkCount);
+    links[allocatedLinkIndex].fwd = *headIndex;
+    links[allocatedLinkIndex].bwd = BATTLE_TASK_LINK_INVALID_INDEX;
+    links[allocatedLinkIndex].unk2 = 0;
 
-    if (*taskHead != 255) {
-        arg0[*taskHead].bwd = index;
+    if (*headIndex != BATTLE_TASK_LINK_INVALID_INDEX) {
+        links[*headIndex].bwd = allocatedLinkIndex;
     }
-    
-    *taskHead = index;
-    return index;
+
+    *headIndex = allocatedLinkIndex;
+    return allocatedLinkIndex;
 }
 
 /**
@@ -1064,398 +775,231 @@ u32 func_8009B2A4(TaskLink* arg0, u8* taskHead, s32 arg2) {
  * @param a1 Pointer to task entry array.
  * @param a2 Pointer to head index storage.
  */
-void func_8009B320(u8 arg0, TaskLink* arg1, u8* arg2) {  
-    if (arg1[arg0].fwd != 255) {
-        arg1[arg1[arg0].fwd].bwd = arg1[arg0].bwd;
+void ReleaseBattleTaskLink(u8 slotIndex, TaskLink *links, u8 *headIndex) {
+    if (links[slotIndex].fwd != BATTLE_TASK_LINK_INVALID_INDEX) {
+        links[links[slotIndex].fwd].bwd = links[slotIndex].bwd;
     }
-    
-    if (arg1[arg0].bwd != 255) {
-        arg1[arg1[arg0].bwd].fwd = arg1[arg0].fwd;
-    } 
-    
-    else {
-        *arg2 = arg1[arg0].fwd;
+
+    if (links[slotIndex].bwd != BATTLE_TASK_LINK_INVALID_INDEX) {
+        links[links[slotIndex].bwd].fwd = links[slotIndex].fwd;
+    } else {
+        *headIndex = links[slotIndex].fwd;
     }
-    
-    arg1[arg0].unk2 = 0;
-    arg1[arg0].bwd = 0;
-    arg1[arg0].fwd = 0;
+
+    links[slotIndex].unk2 = 0;
+    links[slotIndex].bwd = 0;
+    links[slotIndex].fwd = 0;
 }
 
-/**
- * @brief Find first active entry in a linked buffer.
- *
- * Scans up to a1 entries (4-byte stride). An entry is active if
- * either byte 0 or byte 1 is nonzero. Returns the index of the
- * first inactive (both zero) entry found, or falls through.
- * @param a0 Pointer to buffer entries.
- * @param a1 Maximum number of entries to scan.
- * @return Index of the first inactive entry.
- */
-u8 func_8009B390(TaskLink* arg0, s32 arg1) {
-    s32 i;
+/* The task link allocator requires a free entry. */
+static u8 FindFreeBattleTaskLinkIndex(TaskLink *links, s32 linkCount) {
+    s32 linkIndex;
 
-    for (i = 0; i < arg1; i++) {
-        if (arg0[i].fwd == 0 && arg0[i].bwd == 0) {
-            return i;
+    for (linkIndex = 0; linkIndex < linkCount; linkIndex++) {
+        if (links[linkIndex].fwd == 0 && links[linkIndex].bwd == 0) {
+            return linkIndex;
         }
     }
 }
 
-/**
- * @brief Queue a task into the battle command queue.
- *
- * Allocates a slot in D_800EE24B (16 entries, head at +0x1F3),
- * multiplies slot index by 16 for the data offset, stores the
- * callback pointer, and returns the slot index as s16.
- *
- * @param arg0 Callback function pointer.
- * @return Allocated slot index (sign-extended to s16).
- */
+s32 AllocateBattleLogicTask(BattleLogicTaskCallback callback) {
+    s32 taskSlotIndex;
 
-s16 func_8009B3D0(void* arg0) {
-    s32 index;
-    
-    index = func_8009B2A4(D_800ED148.taskLinks, &D_800ED148.taskHead, 16);
-    D_800ED148.taskData[index].callback = arg0;
-    return index;
+    taskSlotIndex = AllocateBattleTaskLink(g_battleSystem.taskLinks, &g_battleSystem.taskHead, BATTLE_LOGIC_TASK_CAPACITY);
+    g_battleSystem.taskData[taskSlotIndex].callback = callback;
+    return (s16)taskSlotIndex;
 }
 
 
-/**
- * @brief Reset the task queue and associated data.
- *
- * Clears all 16 entries in D_800EE24B via func_8009B208, then
- * iterates 16 slots zeroing out extended data at offset 0x1153
- * (with -0x10 stride, descending).
- */
-void func_8009B428(void) {
-    s32 i;
-    
-    func_8009B208(D_800ED148.taskLinks, &D_800ED148.taskHead, 16);
-    for (i = 0; i < 16; i++) {
-        D_800ED148.taskData[i].done = 0;
+void ResetBattleLogicTasks(void) {
+    s32 taskSlotIndex;
+
+    ResetBattleTaskLinks(g_battleSystem.taskLinks, &g_battleSystem.taskHead, BATTLE_LOGIC_TASK_CAPACITY);
+    for (taskSlotIndex = 0; taskSlotIndex < BATTLE_LOGIC_TASK_CAPACITY; taskSlotIndex++) {
+        g_battleSystem.taskData[taskSlotIndex].done = 0;
     }
 }
 
-/**
- * @brief Execute pending tasks from the task queue, tail-first.
- *
- * Scans @c taskLinks for the tail entry (the one whose @c fwd is the
- * @c 0xFF end-sentinel), invokes its @c taskData.callback with the slot
- * index, then walks toward the head via @c bwd, invoking each callback
- * along the way. Stops when @c bwd reaches the head sentinel or when
- * @c taskHead is cleared (queue emptied by a callback).
- */
-void func_8009B478(void) {
-    s32 i;
+void RunBattleLogicTasks(void) {
+    s32 taskSlotIndex;
 
-    for (i = 0; i < 16; i++) {
-        if (D_800ED148.taskLinks[i].fwd == 255) {
+    for (taskSlotIndex = 0; taskSlotIndex < BATTLE_LOGIC_TASK_CAPACITY; taskSlotIndex++) {
+        if (g_battleSystem.taskLinks[taskSlotIndex].fwd == BATTLE_TASK_LINK_INVALID_INDEX) {
             goto found;
         }
     }
     return;
 
     do {
-        i = D_800ED148.taskLinks[i].bwd;  
-        
+        taskSlotIndex = g_battleSystem.taskLinks[taskSlotIndex].bwd;
+
         found:
-        (D_800ED148.taskData[i].callback)(i);
-        if (D_800ED148.taskLinks[i].bwd == 255) {
+        (g_battleSystem.taskData[taskSlotIndex].callback)(taskSlotIndex);
+        if (g_battleSystem.taskLinks[taskSlotIndex].bwd == BATTLE_TASK_LINK_INVALID_INDEX) {
             return;
-        }    
-    } while (D_800ED148.taskHead != 255); 
+        }
+    } while (g_battleSystem.taskHead != BATTLE_TASK_LINK_INVALID_INDEX);
 }
 
-/**
- * @brief Process completed tasks and remove them from queue.
- *
- * Iterates 16 queue slots. For each with @c done == 1, clears the flag
- * and calls @c func_8009B320 to unlink and free the slot.
- */
-void func_8009B520(void) {
-    s32 i;
-    
-    for (i = 0; i < 16; i++) {
-        if (D_800ED148.taskData[i].done == 1) {
-            D_800ED148.taskData[i].done = 0;
-            func_8009B320(i, D_800ED148.taskLinks, &D_800ED148.taskHead);
+void ReleaseCompletedBattleLogicTasks(void) {
+    s32 taskSlotIndex;
+
+    for (taskSlotIndex = 0; taskSlotIndex < BATTLE_LOGIC_TASK_CAPACITY; taskSlotIndex++) {
+        if (g_battleSystem.taskData[taskSlotIndex].done == 1) {
+            g_battleSystem.taskData[taskSlotIndex].done = 0;
+            ReleaseBattleTaskLink(taskSlotIndex, g_battleSystem.taskLinks, &g_battleSystem.taskHead);
         }
     }
 }
 
-/**
- * @brief Read a pair of s32 values from the @c D_800E19BC lookup table.
- *
- * The table holds (sector, size) or similar word pairs; this helper
- * fetches the pair at index @p idx into the caller's output pointers.
- *
- * @param idx Table index.
- * @param out1 Output pointer for the first word.
- * @param out2 Output pointer for the second word.
- */
-void func_8009B59C(s32 idx, s32 *out1, s32 *out2) {
-    /* FIXME: magic `* 2` / `+ 1` — D_800E19BC is logically an array of
-       (sector, length) pairs; see decl above for why we can't use a
-       struct-typed access here without breaking the match. */
-    *out1 = D_800E19BC[idx * 2];
-    *out2 = D_800E19BC[idx * 2 + 1];
+void GetBattleResourceDiscLocation(s32 resourceIndex, u32 *sector, u32 *fileSize) {
+    const u32 *sizeField;
+
+    *sector = g_battleFileDescs[resourceIndex].sector;
+    sizeField = &g_battleFileDescs[resourceIndex].size;
+    *fileSize = *sizeField;
 }
 
-/**
- * @brief Issue a CD read for a track and arm the completion callback.
- *
- * Looks up a (sector, length) pair from D_800E19BC[idx*2..idx*2+1] and
- * dispatches the read: LoadDataFromDisc when dir is 0, or
- * LoadCompressedDataFromDisc otherwise. Both calls register
- * func_8009B654 as the completion callback. The user data and the data
- * length are cached in D_800ED148.unk128C / unk12D8 for the callback to
- * pick up later.
- * @param idx Index into D_800E19BC (each entry is two s32s).
- * @param dst Destination buffer / target address.
- * @param dir 0 = LoadDataFromDisc, else LoadCompressedDataFromDisc.
- * @param userData Opaque value forwarded to the callback via unk128C.
- */
-void func_8009B5C4(s32 idx, s32 dst, s32 dir, s32 userData) {
-    /* FIXME: magic `* 2` / `+ 1` — same issue as func_8009B59C: the table
-       is conceptually CdReadEntry[] but only the flat s32[] form keeps
-       gcc's dual-pointer addressing intact. */
-    s32 sector = D_800E19BC[idx * 2];
-    s32 length = D_800E19BC[idx * 2 + 1];
-    if (dir == 0) {
-        LoadDataFromDisc(sector, length, dst, &func_8009B654);
+void StartBattleResourceRead(s32 resourceIndex, u8 *destination, s32 compressed, BattleResourceReadCallback completion) {
+    s32 sector = g_battleFileDescs[resourceIndex].sector;
+    const u32 *sizeField = &g_battleFileDescs[resourceIndex].size;
+    u32 fileSize = *sizeField;
+
+    if (compressed == BATTLE_CD_READ_UNCOMPRESSED) {
+        LoadDataFromDisc(sector, fileSize, destination, CompleteBattleResourceRead);
     } else {
-        LoadCompressedDataFromDisc(sector, length, dst, &func_8009B654);
+        LoadCompressedDataFromDisc(sector, fileSize, destination, CompleteBattleResourceRead);
     }
-    D_800ED148.unk128C = userData;
-    D_800ED148.unk12D8 = length;
+
+    g_battleSystem.resourceReadCallback = completion;
+    g_battleSystem.resourceFileSize = fileSize;
 }
 
-/**
- * @brief Music playback completion callback.
- *
- * Called when music playback finishes. If the stored callback at
- * D_800ED148+0x128C is non-null, calls it with the stored data
- * pointer from D_800ED148+0x12D8.
- */
-void func_8009B654(void) {
-    if (D_800ED148.unk128C != 0) {
-        (D_800ED148.unk128C)(D_800ED148.unk12D8);
+void CompleteBattleResourceRead(void) {
+    if (g_battleSystem.resourceReadCallback != NULL) {
+        g_battleSystem.resourceReadCallback(g_battleSystem.resourceFileSize);
     }
 }
 
-/**
- * @brief Yield execution (wrapper for UpdateCdRead).
- *
- * Calls the system yield/wait function to give up the current
- * execution timeslice.
- */
-void func_8009B690(void) {
+void UpdateBattleLoopCdRead(void) {
     UpdateCdRead();
 }
 
-/**
- * @brief Yield execution (identical wrapper for UpdateCdRead).
- *
- * Second yield wrapper, functionally identical to func_8009B690.
- * Both exist as separate symbols for different call contexts.
- */
-void func_8009B6B0(void) {
+void UpdateBattleCdRead(void) {
     UpdateCdRead();
 }
 
-/**
- * @brief Load and play a sound bank segment.
- *
- * Computes VRAM page from a0 (shifted left 7), reads base pointer
- * from D_800E19B4, calls cdReadSync to load the segment, then
- * calls memcopy to start playback.
- *
- * @param a0 Sound bank index (u16).
- * @param a1 Playback parameters pointer.
- */
-void func_8009B6D0(u16 arg0, u8* arg1) {
-    s32 tmp;
+void ReadBattleFormationRecord(u16 encounterId, BattleFormationRecord *formation) {
+    s32 recordOffset;
+    u8 *sectorBuffer = (u8 *)BATTLE_FORMATION_SECTOR_BUFFER;
 
-    tmp = arg0 * 128;
-    cdReadSync(*D_800E19B4 + (tmp / 2048), 0x800, 0x801C0000, 0);
-    memcopy((tmp & 0x7FF) | 0x801C0000, arg1, 0x80);
+    recordOffset = encounterId * (s32)sizeof(*formation);
+    cdReadSync(g_battleFormationFileDesc.sector + (recordOffset / BATTLE_FORMATION_SECTOR_BYTES),
+               BATTLE_FORMATION_SECTOR_BYTES, sectorBuffer, NULL);
+    memcopy(&sectorBuffer[recordOffset & (BATTLE_FORMATION_SECTOR_BYTES - 1)],
+            (u8 *)formation, sizeof(*formation));
 }
 
-/**
- * @brief Probability check using random shuffle buffer.
- *
- * Computes (a0 * 255) / a1 as threshold, gets a random value from
- * func_8009B15C, and returns 1 if the random value is less than
- * the threshold (and threshold is nonzero), else 0.
- * @param a0 Numerator for probability (0-255 range).
- * @param a1 Denominator for probability.
- * @return 1 if random check passes, 0 otherwise.
- */
-s32 func_8009B74C(s32 arg0, s32 arg1) {
-    u32 threshold = (arg0 * 255) / arg1;
-    u32 result = func_8009B15C();
-    
-    if (threshold != 0 && threshold >= result) {
+s32 RollBattleScaledChance(s32 chance, s32 chanceScale) {
+    u32 threshold = (chance * BATTLE_RANDOM_BYTE_MAX) / chanceScale;
+    u32 randomValue = NextBattleRandomByte();
+
+    if (threshold != 0 && threshold >= randomValue) {
         return 1;
     }
-    
     return 0;
 }
 
-/**
- * @brief Wrapper for probability check (func_8009B74C).
- * @param a0 Numerator.
- * @param a1 Denominator.
- * @return Forwarded result of @c func_8009B74C.
- */
-s32 func_8009B79C(s32 a0, s32 a1) {
-    return func_8009B74C(a0, a1);
+s32 RollBattleChance(s32 chance, s32 chanceScale) {
+    return RollBattleScaledChance(chance, chanceScale);
 }
 
-/**
- * @brief Random value in range [1, a0] using modulo.
- *
- * Gets a random value from func_8009B15C, computes modulo a0,
- * and adds 1.
- * @param a0 Upper bound (exclusive before +1).
- * @return Random value in [1, a0].
- */
-s32 func_8009B7BC(s32 a0) {
-    return func_8009B15C() % a0 + 1;
+/** Draw from 1 through maximum, inclusive. */
+s32 GetBattleRandomInclusive(s32 maximum) {
+    return NextBattleRandomByte() % maximum + 1;
 }
 
-/**
- * @brief Clamp a damage value to valid range.
- *
- * If D_800EE4C1 == 0xED (special battle mode) and the entity at
- * slot a1 has field 0x28 == 0, returns 0. Otherwise, checks
- * D_800EE456 bit 3: if set, max is 60000 (0xEA60); else max is
- * 9999 (0x270F). Returns clamped value: max if a0 > max, 0 if
- * a0 < 0, else a0.
- * @param a0 Raw damage value.
- * @param a1 Entity slot index.
- * @return Clamped damage value.
- */
-s32 func_8009B7F4(s32 arg0, s32 arg1) {
-    s32 max;
+s32 ClampBattleTargetHpAmount(s32 hpAmount, s32 targetSlotIndex) {
+    s32 maximumAmount;
 
-    if ((D_800EE4C0.unk1 == 237) && (D_800ED148.entities[arg1].currentHp == 0)) {
+    if (g_battleCommandBuffer.commandId == BATTLE_COMMAND_TYPE_SHOT_FIRE &&
+        g_battleSystem.entities[targetSlotIndex].currentHp == 0) {
         return 0;
     }
 
-    max = (D_800ED148.unk130E & 8)? 60000 : 9999;
-    if (arg0 > max) {
-        return max;
+    maximumAmount = (g_battleSystem.attackFlags & BATTLE_ATTACK_FLAG_BREAK_DAMAGE_LIMIT)
+        ? BATTLE_EXTENDED_DAMAGE_CAP : BATTLE_DAMAGE_CAP;
+    if (hpAmount > maximumAmount) {
+        return maximumAmount;
     }
-    
-    if (arg0 < 0) {
+
+    if (hpAmount < 0) {
         return 0;
     }
-    
-    return arg0;
+
+    return hpAmount;
 }
 
-/**
- * @brief Apply status effect flags to entity based on linked data.
- *
- * For entities with index >= 3, reads
- * @c entities[a0].linkedPtr->data->immunityFlags. Bit 0 gates the
- * @c 0x40 flag on @c *a1 (status u16), bit 1 gates the @c 0x2000 flag
- * on @c *a2 (ability flags s32). @p a3 selects set vs clear.
- *
- * @param a0 Entity slot index.
- * @param a1 Pointer to entity status u16.
- * @param a2 Pointer to entity ability flags s32.
- * @param a3 Mode: 0 = clear flags, nonzero = set flags.
- */
-void func_8009B878(s32 arg0, u16* status, s32* flags, s32 arg3) {
-    BattleEntityData* entityData;
+void AdjustInnateBattleEnemyStatusMasks(s32 entitySlotIndex, u16* statusMask, s32* battleFlagsMask, s32 keepInnateFlags) {
+    BattleEntityData* enemyData;
 
-    if (arg0 < 3) {
+    if (entitySlotIndex < BATTLE_PARTY_SLOT_COUNT) {
         return;
     }
-    
-    entityData = *D_800ED148.entities[arg0].entityData;
-    
-    if (*status & 0x40) {
-        if (entityData->immunityFlags & 1) {
-            if (arg3 == 0) {
-                 *status &= ~0x40;
-            } 
-            
-            else {
-                *status |= 0x40;
+
+    enemyData = *g_battleSystem.entities[entitySlotIndex].entityData;
+
+    if (*statusMask & STATUS_ZOMBIE) {
+        if (enemyData->traitsAndStartingStatusFlags & BATTLE_ENEMY_INNATE_ZOMBIE) {
+            if (keepInnateFlags == 0) {
+                *statusMask &= ~STATUS_ZOMBIE;
+            } else {
+                *statusMask |= STATUS_ZOMBIE;
             }
         }
     }
-    
-    if (*flags & 0x2000) {
-        if (entityData->immunityFlags & 2) {
-            if (arg3 == 0) {
-                *flags &= ~0x2000;
-            }
-            
-            else {
-                *flags |= 0x2000;
+
+    if (*battleFlagsMask & BATTLE_STATUS_FLOAT) {
+        if (enemyData->traitsAndStartingStatusFlags & BATTLE_ENEMY_INNATE_FLYING) {
+            if (keepInnateFlags == 0) {
+                *battleFlagsMask &= ~BATTLE_STATUS_FLOAT;
+            } else {
+                *battleFlagsMask |= BATTLE_STATUS_FLOAT;
             }
         }
     }
 }
 
-/**
- * @brief Apply status effects from a bitmask to an entity.
- *
- * Iterates 14 status bits. For each bit set in a2, calls
- * func_800B0668 to check if the effect should be removed; if so,
- * clears that bit. Then iterates again calling func_800B0600 for
- * remaining set bits. Finally calls func_8009B878 to apply linked
- * entity flags.
- * @param a0 Entity slot index.
- * @param a1 Bitmask of status effects to clear from entity.
- * @param a2 Bitmask of status effects to apply.
- */
-void func_8009B924(s32 slot, s32 clearMask, s32 applyMask) {
-    s32 bit;
-    s32 i;
+void RemoveBattleEntityStatuses(s32 entitySlotIndex, s32 persistentStatusRemovalMask, s32 temporaryStatusRemovalMask) {
+    s32 temporaryStatusBit;
+    s32 statusBitIndex;
 
-    D_800ED148.entities[slot].status &= ~clearMask;
+    g_battleSystem.entities[entitySlotIndex].status &= ~persistentStatusRemovalMask;
 
-    for (bit = 1, i = 0; i < 14; i++, bit <<= 1) {
-        if (applyMask & bit) {
-            if (func_800B0668(slot, bit)) {
-                applyMask &= ~bit;
+    for (temporaryStatusBit = 1, statusBitIndex = 0; statusBitIndex < BATTLE_TIMED_STATUS_COUNT; statusBitIndex++, temporaryStatusBit <<= 1) {
+        if (temporaryStatusRemovalMask & temporaryStatusBit) {
+            if (IsBattleEntityStatusTimerInactive(entitySlotIndex, temporaryStatusBit)) {
+                temporaryStatusRemovalMask &= ~temporaryStatusBit;
             }
         }
     }
 
-    D_800ED148.entities[slot].flags &= ~applyMask;
+    g_battleSystem.entities[entitySlotIndex].flags &= ~temporaryStatusRemovalMask;
 
-    for (bit = 1, i = 0; i < 14; i++, bit <<= 1) {
-        if (applyMask & bit) {
-            func_800B0600(slot, bit);
+    for (temporaryStatusBit = 1, statusBitIndex = 0; statusBitIndex < BATTLE_TIMED_STATUS_COUNT; statusBitIndex++, temporaryStatusBit <<= 1) {
+        if (temporaryStatusRemovalMask & temporaryStatusBit) {
+            StopBattleEntityStatusTimer(entitySlotIndex, temporaryStatusBit);
         }
     }
 
-    func_8009B878(slot, &D_800ED148.entities[slot].status, &D_800ED148.entities[slot].flags, 1);
+    AdjustInnateBattleEnemyStatusMasks(entitySlotIndex, &g_battleSystem.entities[entitySlotIndex].status, &g_battleSystem.entities[entitySlotIndex].flags, 1);
 }
 
-/**
- * @brief Get combined status flags for an entity from ability data.
- *
- * Reads ability flags for the given entity slot from g_kernel,
- * queries two flag lookup functions, OR's results together.
- * If bit 15 is set in the combined result, returns it masked to u16;
- * otherwise returns defaultStatus masked to u16.
- * @param slot Entity slot index.
- * @param defaultStatus Default status value if no ability flags apply.
- * @return Combined or default status flags (u16).
- */
-u16 func_8009BA5C(s32 arg0, u16 arg1) {
-    u16 result;
-    
-    result = func_800B0F9C(g_kernel.duel[arg0].targetInfo) | func_800B0F7C(g_kernel.duel[arg0].targetInfo);
+u16 ResolveBattleDuelFinisherTargetMask(s32 moveId, u16 selectedTargetMask) {
+    u16 moveTargetMask;
 
-    return (result & 0x8000)? result : arg1;
+    moveTargetMask = SelectBattleTargetMaskFromPartyPerspective(g_kernel.duel[moveId].targetInfo) |
+        BuildBattleActionTargetModifierFlags(g_kernel.duel[moveId].targetInfo);
+
+    return (moveTargetMask & BATTLE_TARGET_FLAG_GROUP) ? moveTargetMask : selectedTargetMask;
 }

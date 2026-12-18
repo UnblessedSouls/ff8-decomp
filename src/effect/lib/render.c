@@ -43,7 +43,7 @@ void effectRenderPoseJoints(EffectSkeletonRef *ref, EffectPose *pose) {
     EffectJoint *joint = skeleton->joints;
     s32 i;
 
-    for (i = 0; i < skeleton->count; i++) {
+    for (i = 0; i < skeleton->control.fields.jointCount; i++) {
         CompMatrix(&pose->world, &joint->mtx, offset);
         CompMatrix(&pose->view, &joint->mtx, &joint->mtx);
         joint++;
@@ -67,7 +67,7 @@ void effectRebasePointers(s32 *table) {
 
 /** @brief Aim the render's model at the camera reference point. */
 static void effectRenderFaceCamera(EffectRender *render) {
-    EffectAimScratch *a = func_800B3698(sizeof(EffectAimScratch));
+    EffectAimScratch *a = AllocateBattleScratchpad(sizeof(EffectAimScratch));
     s32 dx;
     s32 dy;
     s32 dz;
@@ -101,13 +101,13 @@ static void effectRenderFaceCamera(EffectRender *render) {
     gte_ldlv0(a->rot.t);
     gte_mvmva(1, 0, 0, 0, 0);
     gte_stlvnl(render->unk074.t);
-    func_800B36B8(sizeof(EffectAimScratch));
+    ReleaseBattleScratchpad(sizeof(EffectAimScratch));
 }
 
 /** @brief Reset a render request to its default pose, white, and unit scale. */
 void effectRenderReset(EffectRender *render, void *pose, EffectRenderPart *part,
                        void *texture, BattleEffectSlot *source, s32 frame) {
-    render->unk00C = &D_800FA5F0;
+    render->packetCursor = &g_battlePacketCursor;
     render->unk000 = pose;
     render->part = part;
     render->unk010 = &g_effectPrimCursor;
@@ -195,17 +195,16 @@ static void effectRenderMesh(EffectMesh *mesh, u32 *ot, s32 mode,
     EffectJoint *joints = mesh->skeleton->joints;
     u32 *parts = mesh->parts;
     s32 count = parts[0];
-    /* battle.bin keeps this list head as a word (see D_800FA5F0). */
-    POLY_FT3 *ft3 = (POLY_FT3 *)render->unk00C[0];
+    POLY_FT3 *ft3 = (POLY_FT3 *)*render->packetCursor;
     POLY_GT3 *gt3 = render->unk010[0];
     BattleEffectSlot *slot = render->slot;
-    EffectMeshScratch *s = func_800B3698(sizeof(EffectMeshScratch));
+    EffectMeshScratch *s = AllocateBattleScratchpad(sizeof(EffectMeshScratch));
     s32 part;
     POLY_FT4 *ft4;
     POLY_GT4 *gt4;
     u32 colour;
 
-    s->visible = slot->unk07C;
+    s->visible = slot->visibleModelPartsMask;
     s->unk0CE = render->unk0F4;
     s->tpage = render->tpage;
     s->clut = render->clut;
@@ -223,7 +222,7 @@ static void effectRenderMesh(EffectMesh *mesh, u32 *ot, s32 mode,
     s->colour = *(u32 *)&render->r & EFFECT_PRIM_RGB;
     s->unk0AC = s->colour | EFFECT_PRIM_CODE(0x3C | 0x02);
     s->colour = s->colour | EFFECT_PRIM_CODE(0x34 | 0x02);
-    s->unk0B0 = slot->unk028 & EFFECT_PRIM_RGB;
+    s->unk0B0 = slot->modelColorCode.packed & EFFECT_PRIM_RGB;
     s->unk0B4 = s->unk0B0 | EFFECT_PRIM_CODE(0x2C);
     s->unk0B0 = s->unk0B0 | EFFECT_PRIM_CODE(0x24);
     s->view = render->unk034;
@@ -454,9 +453,9 @@ static void effectRenderMesh(EffectMesh *mesh, u32 *ot, s32 mode,
         ft3 = (POLY_FT3 *)ft4;
         gt3 = (POLY_GT3 *)gt4;
     }
-    render->unk00C[0] = (s32)ft3;
+    *render->packetCursor = (u8 *)ft3;
     render->unk010[0] = gt3;
-    func_800B36B8(sizeof(EffectMeshScratch));
+    ReleaseBattleScratchpad(sizeof(EffectMeshScratch));
 }
 
 /** @brief Pose the effect's model and link its skeletons into the battle OT. */
@@ -465,20 +464,22 @@ void effectRenderModel(EffectRender *render) {
 
     effectRenderSetPose(render, slot);
     if (render->unk0DA != 0xFF) {
-        func_800BC420(slot->unk060);
-    } else if (func_800BCA3C(slot->unk060, slot->unk06C) != 0) {
-        func_800BCF6C(slot->unk060, slot->unk06C, render->unk0D8);
+        UpdateBattleModelBoneMatrices(&slot->modelAnimation.object);
+    } else if (DecodeAndAdvanceBattleModelAnimation(&slot->modelAnimation.object, &slot->modelAnimation.decode) != 0) {
+        InitializeBattleModelAnimation(&slot->modelAnimation.object, &slot->modelAnimation.decode, render->unk0D8);
     }
-    CompMatrix(&D_800F02C8, &render->unk014, &render->unk034);
-    if (!(slot->flags & BATTLE_SLOT_FLAG_UNK20)) {
-        *render->unk00C = func_800BC060(slot, D_800FA5E8->unk4040, 0x10, *render->unk00C);
+    CompMatrix(&g_battleCameraMatrix, &render->unk014, &render->unk034);
+    if (!(slot->stateFlags.fields.flags & BATTLE_SLOT_FLAG_HIDE_SHADOW)) {
+        *render->packetCursor = RenderBattleEntityShadow(
+            slot, GetBattleGraphics()->effectShadowOT, BATTLE_SHADOW_DEPTH_SHIFT, *render->packetCursor
+        );
     }
     effectRenderFaceCamera(render);
-    effectRenderMesh(slot->mesh, D_800FA5E8->ot, 4, render);
-    if (slot->unk078 != NULL) {
-        effectRenderMesh(slot->unk078->mesh, D_800FA5E8->ot, 4, render);
+    effectRenderMesh(slot->modelAnimation.object.mesh, GetBattleGraphics()->ot, 4, render);
+    if (slot->attachment != NULL) {
+        effectRenderMesh(slot->attachment->animation.object.mesh, GetBattleGraphics()->ot, 4, render);
     }
     if (render->unk0DA != 0xFF) {
-        func_800BC420(slot->unk060);
+        UpdateBattleModelBoneMatrices(&slot->modelAnimation.object);
     }
 }

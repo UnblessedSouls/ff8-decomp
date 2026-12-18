@@ -124,10 +124,10 @@ s32 lookupScrollBounds(s8 cmd, s32 *outBase, s32 *outLimit, s32 *outSpan, s32 *o
  *        the matching data table, distributing the results to out-params.
  *
  * Derives a bank-selector flag (@c outBankSel) from the scene: for scene mode
- * @c 2 it's @c g_battleConfig.unk9, otherwise it's @c (g_fieldVars->soundBankSelector
+ * @c 2 it's @c g_battleConfig.soundBankSelector, otherwise it's @c (g_fieldVars->soundBankSelector
  * == 0). It then runs @ref lookupScrollBounds for the (base, limit, span, set)
- * tuple; on a hit it selects a data table (@c D_80063388 when the bank flag is
- * set, else @c D_8005F388). Each non-NULL out-param receives its value and the
+ * tuple; on a hit it selects a data table (@c g_soundSequenceBankBufferB when the bank flag is
+ * set, else @c g_soundSequenceBankBufferA). Each non-NULL out-param receives its value and the
  * scroll base is returned.
  *
  * @param cmd       Command / key code.
@@ -149,13 +149,13 @@ s32 getScrollState(s8 cmd, s32 *outBankSel, s32 *outReady, s32 *outLimit, s32 *o
     set = 0;
 
     if (g_worldTransfer.mode == WORLD_ENTER_FROM_BATTLE) {
-        bankSel = g_battleConfig.unk9;
+        bankSel = g_battleConfig.soundBankSelector;
     } else {
         bankSel = (g_fieldVars->soundBankSelector == 0);
     }
 
     if (lookupScrollBounds(cmd, &base, &limit, &span, &set) != 0) {
-        table = (bankSel == 0) ? (s32)D_8005F388 : (s32)D_80063388;
+        table = (bankSel == 0) ? (s32)g_soundSequenceBankBufferA : (s32)g_soundSequenceBankBufferB;
     }
 
     if (outLimit)   *outLimit   = limit;
@@ -377,7 +377,7 @@ void func_8009D44C(s32 marker) {
     g_worldTransfer.param.battle.sceneHigh = (u32)marker >> 8;
     g_worldTransfer.vehicle = D_800C4D38;
     func_800B3FD4(D_800D226C, 3);
-    g_battleConfig.unk2 = 0;
+    g_battleConfig.battleFlags = 0;
     for (i = 0; i < 13; i++) {
         s32 dialogIdx = D_800C526C[i].field02;
         D_800C526C[i].field00 = -1;

@@ -17,10 +17,10 @@ extern EffectTintStep D_801A9C68[];
 extern u8 D_801A9C74[];
 
 /** @brief Pool the trailing sparks are allocated from. */
-extern s32 D_801D4424;
+extern struct BattleTaskPool D_801D4424;
 
 /** @brief Pool the frame-20 child is allocated from. */
-extern s32 D_801D44F4;
+extern struct BattleTaskPool D_801D44F4;
 
 /** @brief Pose script the model-taking handler runs. */
 extern EffectPoseTables D_801D4524;
@@ -30,7 +30,7 @@ extern s32 D_801D3994;
 extern s32 D_801D3998;
 
 /** @brief Task pools the script's children run in. */
-extern s32 D_801D42B4;
+extern struct BattleTaskPool D_801D42B4;
 extern s32 D_801D41E4;
 extern s32 D_801D42C4;
 extern s32 D_801D4434;
@@ -55,6 +55,6 @@ extern void *D_801D41D4;
 extern void *D_801D41D8;
 
 /** @brief Run one frame of the effect: its opcode, then every task pool it owns. */
-s32 func_801A99EC(EffectEntity *entity);
+s32 func_801A99EC(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_052_H */

@@ -605,7 +605,7 @@ DR_AREA *func_801F2FAC(P_TAG *ot, DR_AREA *prim) {
             u8 *text = func_801F6AFC(entry->unk0);
             if (entry->unk0 == 6 && D_801FAB7C != 0) {
                 s32 w = getFirstLineWidth(text);
-                prim = drawIcon(ot, prim, 213, x + w, y + 1, g_menuTint[MENU_TINT_NORMAL]);
+                prim = (DR_AREA *)DrawIcon(ot, (u8 *)prim, 213, x + w, y + 1, g_menuTint[MENU_TINT_NORMAL]);
             }
             prim = func_801F0FEC(ot, prim, x, y, text, color);
             y += 14;
@@ -766,7 +766,7 @@ void *func_801F3824(void *ot, void *prim, s32 x, s32 y, u32 value) {
     replaceLeadingZeros(&buffer[2], 7, digitBase, getMenuString(11)[0]);
     prim = func_8002C56C(ot, prim, x, y, &buffer[2], 7);
     x += 64;
-    return drawIcon(ot, prim, 11, x, y, g_menuTint[MENU_TINT_NORMAL]);
+    return DrawIcon(ot, prim, 11, x, y, g_menuTint[MENU_TINT_NORMAL]);
 }
 
 /**
@@ -879,6 +879,7 @@ void *func_801F3DE4(s32 value1, s32 value2, void *ot, void *prim, s32 x, s32 y, 
     s32 y2;
     void *prim2;
     void *prim3;
+    u8 *packetCursor;
     digitBase = g_numberFormat.digits[0];
     x2 = x;
     y2 = y;
@@ -891,10 +892,10 @@ void *func_801F3DE4(s32 value1, s32 value2, void *ot, void *prim, s32 x, s32 y, 
     ptr = &buffer[2];
     replaceLeadingZeros(ptr, 7, digitBase, getMenuString(11)[0]);
     ptr = &buffer[2];
-    prim = func_8002C56C(ot, prim2, x, y + 2, ptr, color);
-    prim = drawIcon(ot, prim, ICON_LETTER_P, x + 64, y + 2, g_menuTint[MENU_TINT_NORMAL]);
+    packetCursor = func_8002C56C(ot, prim2, x, y + 2, ptr, color);
+    packetCursor = DrawIcon(ot, packetCursor, ICON_LETTER_P, x + 64, y + 2, g_menuTint[MENU_TINT_NORMAL]);
     text = func_801F6AFC(15);
-    prim3 = drawDecodedText(ot, prim, x2, y2 + 8, text, color);
+    prim3 = drawDecodedText(ot, (TSPRT *)packetCursor, x2, y2 + 8, text, color);
     x = x2 + 86;
     ptr = &buffer[0];
     intToDecString(value2, ptr, digitBase);
@@ -902,7 +903,7 @@ void *func_801F3DE4(s32 value1, s32 value2, void *ot, void *prim, s32 x, s32 y, 
     replaceLeadingZeros(ptr, 7, digitBase, getMenuString(11)[0]);
     ptr = &buffer[2];
     prim = func_8002C56C(ot, prim3, x, y2 + 10, ptr, color);
-    return drawIcon(ot, prim, ICON_LETTER_P, x2 + 150, y2 + 10, g_menuTint[MENU_TINT_NORMAL]);
+    return DrawIcon(ot, prim, ICON_LETTER_P, x2 + 150, y2 + 10, g_menuTint[MENU_TINT_NORMAL]);
 }
 
 /**
@@ -1213,7 +1214,7 @@ static void *func_801F4A98(MainMenuCtx *s, void *ot, void *prim) {
     }
     prim = func_801F36E8(ot, prim, x + 10, y + 16);
     prim = func_801F3824(ot, prim, x + 10, y + 27, gil);
-    if (g_battleConfig.unk2 & BATTLE_FLAG_COUNTDOWN) {
+    if (g_battleConfig.battleFlags & BATTLE_FLAG_COUNTDOWN) {
         time = g_gameState.mainData.countdownTimer;
         isPlayTime = 0;
     } else {
@@ -1258,8 +1259,8 @@ void *func_801F4D70(void *ot, void *prim, s32 x, s32 y, u32 width, u32 clut) {
     clut++; clut--;
 
     color = (clut & 0xFFFFFF) | SPRT_CODE;
-    prim = drawIcon(ot, prim, ICON_TINY_LEFT_CAP, x, y, color);
-    prim = drawIcon(ot, prim, ICON_TINY_RIGHT_CAP, x + width + 8, y, color);
+    prim = DrawIcon(ot, prim, ICON_TINY_LEFT_CAP, x, y, color);
+    prim = DrawIcon(ot, prim, ICON_TINY_RIGHT_CAP, x + width + 8, y, color);
     tw = prim;
     setTexWindowOff(tw);
     addPrimFast(ot, tw);
@@ -1299,7 +1300,7 @@ void *func_801F4EA8(void *ot, LINE_F2 *prim, s32 x, s32 y, s32 arg4) {
             break;
         }
         if (iconId != ICON_BLANK) {
-            prim = drawIcon(ot, prim, iconId, x2, y2, g_menuTint[MENU_TINT_NORMAL]);
+            prim = (LINE_F2 *)DrawIcon(ot, (u8 *)prim, iconId, x2, y2, g_menuTint[MENU_TINT_NORMAL]);
         }
         x2 += 6;
     }
@@ -1862,13 +1863,13 @@ static void *func_801F5E0C(void *ctx, void *dl, s32 x, s32 y, s32 color, s32 val
 
     intToDecStringShort(val + 1, buf, ICON_SMALL_DIGIT_0);
     replaceLeadingZeros(buf + 3, 1, ICON_SMALL_DIGIT_0, ICON_BLANK);
-    dl = drawIcon(ctx, dl, ICON_PAGE, x, y, color);
+    dl = DrawIcon(ctx, dl, ICON_PAGE, x, y, color);
     x += 9;
     if (flag != 0) {
-        dl = drawIcon(ctx, dl, buf[3], x, y, color);
+        dl = DrawIcon(ctx, dl, buf[3], x, y, color);
         x += 6;
     }
-    dl = drawIcon(ctx, dl, buf[4], x, y, color);
+    dl = DrawIcon(ctx, dl, buf[4], x, y, color);
     return dl;
 }
 
@@ -1935,24 +1936,24 @@ void *func_801F605C(void* ot, void* prim, s32 x, s32 y, CharMenuInfo *info) {
         u32 cmdId = info->commandIds[i];
         u32 color = DIALOG_COLOR_WHITE;
         if (func_801F79F8(SEALED_ITEM)
-                && (cmdId == BATTLE_CMD_UNK13 || cmdId == BATTLE_CMD_ITEM)) {
+                && (cmdId == BATTLE_COMMAND_DOUBLE_ITEM || cmdId == BATTLE_COMMAND_ITEM)) {
             color = DIALOG_COLOR_GRAY;
         }
-        if (func_801F79F8(SEALED_MAGIC) && cmdId == BATTLE_CMD_MAGIC) {
+        if (func_801F79F8(SEALED_MAGIC) && cmdId == BATTLE_COMMAND_MAGIC) {
             color = DIALOG_COLOR_GRAY;
         }
-        if (func_801F79F8(SEALED_GF) && cmdId == BATTLE_CMD_GF) {
+        if (func_801F79F8(SEALED_GF) && cmdId == BATTLE_COMMAND_GF) {
             color = DIALOG_COLOR_GRAY;
         }
-        if (func_801F79F8(SEALED_DRAW) && cmdId == BATTLE_CMD_DRAW) {
+        if (func_801F79F8(SEALED_DRAW) && cmdId == BATTLE_COMMAND_DRAW) {
             color = DIALOG_COLOR_GRAY;
         }
         if (func_801F79F8(SEALED_COMMAND_ABILITIES)
-                && i != 0 && cmdId - 2 >= 2 && cmdId != BATTLE_CMD_DRAW
-                && cmdId != BATTLE_CMD_UNK13 && cmdId != BATTLE_CMD_ITEM) {
+                && i != 0 && cmdId - 2 >= 2 && cmdId != BATTLE_COMMAND_DRAW
+                && cmdId != BATTLE_COMMAND_DOUBLE_ITEM && cmdId != BATTLE_COMMAND_ITEM) {
             color = DIALOG_COLOR_GRAY;
         }
-        if (cmdId != BATTLE_CMD_NONE) {
+        if (cmdId != BATTLE_COMMAND_NONE) {
             u8 *cmdName = getBattleCommandName(cmdId);
             prim = func_801F0FEC(ot, prim, x2, y2, cmdName, color);
         }
@@ -1987,7 +1988,7 @@ void *func_801F6234(void *ctx, void *dl, s32 x, s32 y, s32 mask) {
             s32 row = drawn / 3;
             s32 col = drawn - row * 3;
 
-            dl = drawIcon(ctx, dl, i + ICON_STATUS_KO, x + col * 18, y + row * 18, g_menuTint[MENU_TINT_NORMAL]);
+            dl = DrawIcon(ctx, dl, i + ICON_STATUS_KO, x + col * 18, y + row * 18, g_menuTint[MENU_TINT_NORMAL]);
             drawn++;
         }
     }
@@ -2025,7 +2026,7 @@ void *MenuDrawPortrait(s32 idx, void *ot, void *head, s32 x, s32 y, u32 color) {
  * @brief Conditionally render highlighted entry if character bit is set.
  *
  * Checks if the bit at position a0 in the party mask is set.
- * If so, renders the entry via drawIcon with a highlight color
+ * If so, renders the entry via DrawIcon with a highlight color
  * of 0xD6. Otherwise returns the input OT pointer unchanged.
  *
  * @param a0 Bit position to check in party mask.
@@ -2039,7 +2040,7 @@ s32 func_801F6418(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4) {
     s32 mask = menumain_getPartyMemberMask();
 
     if (((mask & 0xFFFF) >> a0) & 1) {
-        a2 = drawIcon(a1, a2, ICON_PARTY_MEMBER, a3, a4, g_menuTint[MENU_TINT_NORMAL]);
+        a2 = (s32)DrawIcon((P_TAG *)a1, (u8 *)a2, ICON_PARTY_MEMBER, a3, a4, g_menuTint[MENU_TINT_NORMAL]);
     }
     return a2;
 }
@@ -2354,7 +2355,7 @@ void *func_801F6D88(void *ot, void *prim, s32 x, s32 y, s32 gfId) {
         statusFlags &= STATUS_ICON_MASK;
         for (i = 0; i < GF_COUNT; i++) {
             if (statusFlags >> i & 1) {
-                prim = drawIcon(ot, prim, i + ICON_STATUS_KO, x2, y2, g_menuTint[MENU_TINT_NORMAL]);
+                prim = DrawIcon(ot, prim, i + ICON_STATUS_KO, x2, y2, g_menuTint[MENU_TINT_NORMAL]);
                 x2 += 17;
             }
         }

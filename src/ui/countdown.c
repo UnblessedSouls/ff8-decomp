@@ -145,14 +145,14 @@ u8 *drawCountdown(void *ot, u8 *pkt) {
     for (i = 3; i < 5; i++) {
         c = buf[i];
         if (i != 3 || c != ICON_BOLD_DIGIT_0) {
-            out = drawIcon(ot, out, c, x, y, color);
+            out = DrawIcon(ot, out, c, x, y, color);
         }
         x += 10;
     }
 
     x++;
     if (disp->blinkFrames < threshold) {
-        out = drawIcon(ot, out, ICON_BOLD_COLON, x, y, color);
+        out = DrawIcon(ot, out, ICON_BOLD_COLON, x, y, color);
     }
 
     x += 7;
@@ -160,7 +160,7 @@ u8 *drawCountdown(void *ot, u8 *pkt) {
 
     for (i = 3; i < 5; i++) {
         c = buf[i];
-        out = drawIcon(ot, out, c, x, y, color);
+        out = DrawIcon(ot, out, c, x, y, color);
         x += 10;
     }
 
@@ -224,14 +224,14 @@ u8 *drawBattleCountdown(P_TAG *ot, u8 *pkt) {
     for (i = 3; i < 5; i++) {
         c = buf[i];
         if (i != 3 || c != ICON_BOLD_DIGIT_0) {
-            out = drawIcon(ot, out, c, x, y, color);
+            out = DrawIcon(ot, out, c, x, y, color);
         }
         x += 10;
     }
 
     x++;
     if (disp->blinkFrames < 30) {
-        out = drawIcon(ot, out, ICON_BOLD_COLON, x, y, color);
+        out = DrawIcon(ot, out, ICON_BOLD_COLON, x, y, color);
     }
 
     x += 7;
@@ -239,7 +239,7 @@ u8 *drawBattleCountdown(P_TAG *ot, u8 *pkt) {
 
     for (i = 3; i < 5; i++) {
         c = buf[i];
-        out = drawIcon(ot, out, c, x, y, color);
+        out = DrawIcon(ot, out, c, x, y, color);
         x += 10;
     }
 

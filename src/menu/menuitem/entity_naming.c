@@ -545,7 +545,7 @@ static void *func_801EA538(EntityNamingMenuState *s, void *ot, DR_TPAGE *prim, s
             prim++;
             setAddrFast(ot, head3);
         }
-        prim = drawIcon(ot, prim, ICON_DASH, charX, charY, color);
+        prim = (DR_TPAGE *)DrawIcon(ot, (u8 *)prim, ICON_DASH, charX, charY, color);
         charX += 14;
     }
     gs->iconType = ICON_NAME;

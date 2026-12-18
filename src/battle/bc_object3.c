@@ -2,2373 +2,2271 @@
 #include "ability.h"
 #include "gamestate.h"
 #include "battle.h"
+#include "battle/bc_object10.h"
+#include "battle/bc_object9.h"
+#include "battle/bc_object7.h"
 #include "kernel.h"
 #include "game.h"
 #include "battle/bc_object2.h"
 #include "battle/bc_object3.h"
-
-static void func_800A4350(s32 arg0, s32 arg1);
-
-
-/**
- * @brief Clear entity status bits 3 and 2 at offset 0x8C, then call cleanup.
- *
- * Computes the entity address at D_800ED148 + a0 * 0xD0. Clears bits 3 and 2
- * of the word at entity offset 0x8C, then calls func_800A6288.
- *
- * @param a0 Entity index (stride 0xD0).
- */
-void func_800A18E0(s32 arg0) {
-    D_800ED148.entities[arg0].controlFlags &= ~8;
-    D_800ED148.entities[arg0].controlFlags &= ~4;
-    func_800A6288(arg0);
-}
+#include "battle/bc_object4.h"
+#include "battle/bc_object12.h"
+#include "battle/bc_object17.h"
+#include "battle/bc_object21.h"
+#include "battle/bc_object22.h"
 
 /**
- * @brief Initialize entity and display state for the given index.
+ * @file bc_object3.c
+ * @brief Prepares battle actions and commits their effects to targets.
  *
- * Calls func_800A18E0 and func_800A589C with the entity index,
- * then clears the word at entity offset 0x24 and copies it to
- * the display structure at offset 0x184.
- *
- * @param a0 Entity index (stride 0xD0 for entity, 0x1D0 for display).
+ * Handles target masks and Cover, ATB and turn readiness, Limit Break setup, and GF summon countdowns.
  */
-void func_800A1940(s32 arg0) {
-    func_800A18E0(arg0);
-    func_800A589C(arg0);
 
-    D_800ED148.entities[arg0].curAtb = 0;
-    g_battleChars.chars[arg0].currentAtb = D_800ED148.entities[arg0].curAtb;
+typedef union {
+    u8 targetSlotIndex;
+    u8 drawQuantity;
+    u8 obtainedGfIndex;
+} BattleActionPreparationByte;
+
+enum {
+    BATTLE_ACTION_ALL_SLOTS_MASK = 0xFF,
+    BATTLE_ACTION_ENEMY_SLOTS_MASK = BATTLE_ACTION_ALL_SLOTS_MASK & ~BATTLE_PARTY_TARGET_MASK,
+    BATTLE_ACTION_TARGET_MASK_SEARCH_BITS = 8
+};
+
+enum {
+    BATTLE_CRISIS_STAT_SCALE = 10,
+    BATTLE_CRISIS_BASE_WEIGHT = 1600,
+    BATTLE_CRISIS_KNOCKED_OUT_PARTY_WEIGHT = 200,
+    BATTLE_CRISIS_RANDOM_DIVISOR_BASE = 160,
+    BATTLE_CRISIS_RESULT_BIAS = 4,
+    BATTLE_CRISIS_MAX_LEVEL = 4,
+    BATTLE_RENZOKUKEN_FINISHER_CHANCE_PER_CRISIS_LEVEL = 60
+};
+
+enum {
+    BATTLE_COVER_FIRST_SLOT = 0,
+    BATTLE_COVER_MIDDLE_SLOT = 1,
+    BATTLE_COVER_LAST_SLOT = 2,
+    BATTLE_COVER_TIE_THRESHOLD = 128,
+    BATTLE_COVER_EMPTY_SLOT = 0xFE
+};
+
+enum {
+    BATTLE_BOKO_NOT_ACQUIRED = 0,
+    BATTLE_BOKO_AWAY = 1,
+    BATTLE_BOKO_ATTACK_AVAILABLE = 2,
+    BATTLE_BOKO_ATTACK_ID_BASE = 2,
+    BATTLE_ITEM_ID_BOKO_SUMMON = 30,
+    BATTLE_ITEM_ATTACK_TYPE_GF_SUMMON = 14,
+    BATTLE_BOKO_NOT_ACQUIRED_ABILITY_ID = 0xFFF8,
+    BATTLE_BOKO_AWAY_ABILITY_ID = 0xFFF9,
+    BATTLE_BOKO_NOT_ACQUIRED_MESSAGE = 0x37,
+    BATTLE_BOKO_AWAY_MESSAGE = 0x38,
+    BATTLE_MINIMOG_UNAVAILABLE = 0,
+    BATTLE_MINIMOG_INSUFFICIENT_GIL = 1,
+    BATTLE_MINIMOG_READY = 2,
+    BATTLE_MINIMOG_GIL_PER_LEVEL = 100,
+    BATTLE_MINIMOG_MIN_HEALING_PERCENT = 1,
+    BATTLE_MINIMOG_UNAVAILABLE_MESSAGE = 0x48,
+    BATTLE_MINIMOG_INSUFFICIENT_GIL_MESSAGE = 0x35,
+    BATTLE_RENZOKUKEN_EFFECT_ROLL_MAX = 2,
+    BATTLE_PARTY_STATUS_SNAPSHOT_MASK = 0x030E7FFF,
+    BATTLE_DEFERRED_ACTION_QUEUE_BANK = 2,
+    BATTLE_EXECUTING_ACTION_QUEUE_BANK = 1,
+    BATTLE_ACTION_QUEUE_FOLLOW_UP_ENTRY = 1
+};
+
+enum {
+    BATTLE_FAILED_ACTION_ABILITY_ID = 9,
+    BATTLE_FAILED_ACTION_SEQUENCE_ID = 10
+};
+
+enum {
+    BATTLE_PETRIFY_PERSISTENT_STATUS_CLEAR_MASK = 0x7A,
+    BATTLE_PETRIFY_TEMPORARY_STATUS_CLEAR_MASK = 0x030E77FF,
+    BATTLE_INVINCIBILITY_PERSISTENT_STATUS_CLEAR_MASK = 0x7E,
+    BATTLE_INVINCIBILITY_TEMPORARY_STATUS_CLEAR_MASK = 0x0180560D,
+    BATTLE_DEFEAT_PERSISTENT_STATUS_CLEAR_MASK = 0x37E,
+    BATTLE_DEFEAT_TEMPORARY_STATUS_CLEAR_MASK = 0x038E7FFF
+};
+
+enum {
+    BATTLE_ENEMY_SLOT_FIRST = 3,
+    BATTLE_ATTACK_REACTION_TYPE_MASK = 0x03,
+    BATTLE_ACTION_EFFECT_REACTION_MASK = BATTLE_RESULT_EFFECT_DEFENSE_MASK | BATTLE_RESULT_EFFECT_ENEMY_DEATH
+};
+
+enum {
+    BATTLE_ENTITY_CONTROL_DEFEAT_RECORDED = 0x40000,
+    BATTLE_ACTION_EFFECT_PARTY_DEATH_MASK = BATTLE_RESULT_EFFECT_REFRESH_TARGET_MASKS | BATTLE_RESULT_EFFECT_DEATH_REACTION
+};
+
+enum {
+    BATTLE_ATB_BASE_TIME = 4000,
+    BATTLE_ATB_SPEED_BONUS = 30,
+    BATTLE_ATB_NORMAL_RATE = 10,
+    BATTLE_ATB_HASTE_RATE = 15,
+    BATTLE_ATB_SLOW_RATE = 5,
+    BATTLE_GF_SUMMON_DELAY_SCALE = 4,
+    BATTLE_GF_SUMMON_NORMAL_TICK = 2,
+    BATTLE_GF_SUMMON_HASTE_TICK = 3,
+    BATTLE_GF_SUMMON_SLOW_TICK = 1,
+    BATTLE_STARTING_ATB_RANDOM_MASK = 0x7F,
+    BATTLE_STARTING_ATB_SPEED_DIVISOR = 4,
+    BATTLE_ATB_PERCENT_DIVISOR = 100,
+    BATTLE_STARTING_ATB_ROLL_BIAS = 34
+};
+
+enum {
+    BATTLE_PENDING_ACTION_READY = 1
+};
+
+enum {
+    BATTLE_COMBINE_FIXED_COMMAND_ARGUMENT = 1,
+    BATTLE_COMBINE_FIXED_ATTACK_INDEX = 4,
+    BATTLE_ANGELO_ATTACK_MASK_SHIFT = 4
+};
+
+enum {
+    BATTLE_TARGET_FLAG_SELECT_RANDOM = 0x01,
+    BATTLE_TARGET_FLAG_INCLUDE_KNOCKED_OUT_PARTY = 0x02,
+    BATTLE_TARGET_FLAG_BLOCK_COVER = 0x04,
+    BATTLE_PACKED_TARGET_MASK = 0x1FFF,
+    BATTLE_PACKED_TARGET_FLAG_MASK = 0xE000,
+    BATTLE_PACKED_TARGET_FLAG_SHIFT = 13,
+    BATTLE_BIT_INDEX_MASK_WIDTH = 16
+};
+
+static s32 CanBattlePartyMemberCoverByStatus(s32 partySlotIndex);
+static s32 GetBattleCoverCandidateSlot(s32 partySlotIndex);
+static s32 SelectBattleCoveringPartyMember(s32 targetSlotIndex);
+static u16 RedirectBattleEnemyAttackTargetForCover(s32 hitCount, u16 targetMask);
+static void MarkBattlePartyActorActionReady(u32 actorSlotIndex);
+static void RecordBattleAiReactionTrigger(s32 targetSlotIndex, s8 aiScriptType);
+static void RecordBattlePrimaryDamageFlag(s32 hpAmount, s32 outcomeFlags, s32 isSecondaryResult, s32 targetSlotIndex);
+static void UpdateBattleEntityAtbAndRequestTurn(s32 entitySlotIndex);
+static void TickBattleGfSummonTimers(void);
+static s32 AdvanceBattleEntityAtb(s32 entitySlotIndex);
+static void DisableDefeatedBattleGfCommand(s32 partySlotIndex, s32 gfId);
+
+
+void ClearBattlePartyTurnReadiness(s32 partySlotIndex) {
+    g_battleSystem.entities[partySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_TURN_REQUESTED;
+    g_battleSystem.entities[partySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_AUTO_TURN_REQUESTED;
+    QueueBattlePartyMemberNotReady(partySlotIndex);
 }
 
-void func_800A19BC(s32 arg0, u16 arg1, s32 arg2) {
-    if (arg2 < 0) {
-        if ((g_battleChars.chars[arg0].summoningCurrentHp == 0) || (arg1 & 0x35) || (arg2 & 0x14000)) {
-            D_800ED148.entities[arg0].flags &= ~(1 << 31);
-            D_800ED148.entities[arg0].controlFlags &= ~0x400;
+void ResetBattlePartyTurnAndAtb(s32 partySlotIndex) {
+    ClearBattlePartyTurnReadiness(partySlotIndex);
+    RemoveBattleQueuedActionsForActor(partySlotIndex);
+
+    g_battleSystem.entities[partySlotIndex].curAtb = 0;
+    g_battleChars.chars[partySlotIndex].currentAtb = g_battleSystem.entities[partySlotIndex].curAtb;
+}
+
+void UpdateBattleGfSummonForStatus(s32 partySlotIndex, u16 persistentStatus, s32 battleStatus) {
+    if (battleStatus & BATTLE_STATUS_GF_SUMMONING) {
+        if (g_battleChars.chars[partySlotIndex].summoningCurrentHp == 0 ||
+            (persistentStatus & (STATUS_KO | STATUS_PETRIFY | STATUS_SILENCE | STATUS_BERSERK)) ||
+            (battleStatus & (BATTLE_STATUS_CONFUSE | BATTLE_STATUS_EJECT))) {
+            g_battleSystem.entities[partySlotIndex].flags &= ~BATTLE_STATUS_GF_SUMMONING;
+            g_battleSystem.entities[partySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED;
             return;
         }
-        
-        if (arg2 & 9) {
-            D_800ED148.entities[arg0].controlFlags |= 0x400;
+
+        if (battleStatus & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP)) {
+            g_battleSystem.entities[partySlotIndex].controlFlags |= BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED;
             return;
         }
-        
-        D_800ED148.entities[arg0].controlFlags &= ~0x400;
+
+        g_battleSystem.entities[partySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED;
     }
 }
 
-void func_800A1AB8(s32 arg0, u16 arg1, s32 arg2) {
-    func_800A19BC(arg0, arg1, arg2);
+void ApplyBattlePartyMemberStatusChanges(s32 partySlotIndex, u16 persistentStatus, s32 battleStatus) {
+    UpdateBattleGfSummonForStatus(partySlotIndex, persistentStatus, battleStatus);
 
-    if (((arg1 & 4) || (arg2 & 9)) && (func_800A584C(arg0) == 0)) {
-        if (arg2 >= 0) {
-            func_800A18E0(arg0);
+    if (((persistentStatus & STATUS_PETRIFY) ||
+         (battleStatus & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP))) &&
+        CountBattleQueuedActionsForActor(partySlotIndex) == 0 &&
+        !(battleStatus & BATTLE_STATUS_GF_SUMMONING)) {
+        ClearBattlePartyTurnReadiness(partySlotIndex);
+    }
+
+    if (!(battleStatus & BATTLE_STATUS_GF_SUMMONING)) {
+        s32 persistentStatusChanges, battleStatusChanges;
+        persistentStatusChanges = persistentStatus ^ g_battleSystem.previousPartyPersistentStatus[partySlotIndex];
+        battleStatusChanges = battleStatus ^ g_battleSystem.previousPartyBattleStatus[partySlotIndex];
+        if (((persistentStatusChanges & STATUS_BERSERK) ||
+             (battleStatusChanges & (BATTLE_STATUS_ANGEL_WING | BATTLE_STATUS_CONFUSE))) &&
+            CountBattleQueuedActionsForActor(partySlotIndex) == 0 &&
+            partySlotIndex != g_battleSystem.header.activeActorSlotIndex) {
+            ClearBattlePartyTurnReadiness(partySlotIndex);
         }
     }
 
-    if (arg2 >= 0) {
-        s32 cmp0, cmp1;
-        cmp0 = arg1 ^ D_800ED148.unk1330[arg0];
-        cmp1 = arg2 ^ D_800ED148.unk1338[arg0];
-        if (((cmp0 & 0x20) || (cmp1 & 0x02004000)) && (func_800A584C(arg0) == 0)) {
-            if (arg0 != D_800ED148.header.entityRef) {
-                func_800A18E0(arg0);
-            }
-            
+
+    g_battleSystem.previousPartyPersistentStatus[partySlotIndex] = g_battleSystem.entities[partySlotIndex].modelPersistentStatus;
+    g_battleSystem.previousPartyBattleStatus[partySlotIndex] = g_battleSystem.entities[partySlotIndex].modelBattleStatus;
+
+    if (battleStatus & BATTLE_STATUS_EJECT) {
+        g_battleSystem.entities[partySlotIndex].flags &= ~BATTLE_STATUS_EJECT;
+        SyncBattlePartyMemberHpAndStatus(partySlotIndex);
+        ResetBattlePartyTurnAndAtb(partySlotIndex);
+        ClearBattleEntitySlot(partySlotIndex);
+        g_battleChars.chars[partySlotIndex].characterId = PARTY_SLOT_EMPTY;
+        RefreshBattleTargetMasksIncludingKo();
+        RequestBattlePartyHudRefresh();
+        TryQueueUltimeciaPartyReplacement(partySlotIndex);
+    }
+
+    else if (persistentStatus & STATUS_KO) {
+        ResetBattlePartyTurnAndAtb(partySlotIndex);
+        ReleaseBattleItemReservations(partySlotIndex);
+    }
+
+    StoreBattlePartyMemberStatusFlags(partySlotIndex, persistentStatus, battleStatus);
+    RefreshBattlePartyCommandsForSilence(partySlotIndex);
+}
+
+void ResetBattleEntityAtbAndQueuedActions(s32 entitySlotIndex) {
+    g_battleSystem.entities[entitySlotIndex].curAtb = 0;
+    g_battleSystem.entities[entitySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_TURN_REQUESTED;
+    g_battleSystem.entities[entitySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_AUTO_TURN_REQUESTED;
+    RemoveBattleQueuedActionsForActor(entitySlotIndex);
+}
+
+void ClearBattleSlotIfKoOrEjected(s32 entitySlotIndex) {
+    if ((g_battleSystem.entities[entitySlotIndex].flags & BATTLE_STATUS_EJECT) ||
+        (g_battleSystem.entities[entitySlotIndex].status & STATUS_KO)) {
+        ResetBattleEntityAtbAndQueuedActions(entitySlotIndex);
+        ClearBattleEntitySlot(entitySlotIndex);
+    }
+}
+
+void ApplyBattleSummonHpDamage(s32 unusedPartySlotIndex, s32 unusedOutcomeFlags, s32 hpAmount,
+                                 BattleCharData *partyMember, s32 unusedPersistentStatus) {
+    partyMember->summoningCurrentHp -= hpAmount;
+
+    if (partyMember->summoningCurrentHp <= 0) {
+        partyMember->summoningCurrentHp = 0;
+    }
+}
+
+void ApplyBattlePartyHpChange(s32 unusedPartySlotIndex, s32 outcomeFlags, s32 hpAmount,
+                                 BattleCharData *partyMember, s32 unusedPersistentStatus) {
+    if (outcomeFlags & BATTLE_RESULT_OUTCOME_HEAL) {
+        partyMember->currentHp += hpAmount;
+        if (partyMember->currentHp > partyMember->maxHp) {
+            partyMember->currentHp = partyMember->maxHp;
+        }
+    } else {
+        partyMember->currentHp -= hpAmount;
+        if (partyMember->currentHp <= 0) {
+            partyMember->currentHp = 0;
         }
     }
+}
 
+void ApplyBattlePartyHpResult(s32 partySlotIndex, s32 outcomeFlags, u16 hpAmount,
+                              s32 persistentStatus, s32 unusedBattleStatus) {
+    BattleCharData *partyMember;
 
-    D_800ED148.unk1330[arg0] = D_800ED148.entities[arg0].statusBackup;
-    D_800ED148.unk1338[arg0] = D_800ED148.entities[arg0].flagsBackup;
-
-    if (arg2 & 0x10000) {
-        D_800ED148.entities[arg0].flags &= ~(1 << 16);
-        func_800AF6BC(arg0);
-        func_800A1940(arg0);
-        func_800A84CC(arg0);
-        g_battleChars.chars[arg0].characterId = PARTY_SLOT_EMPTY;
-        func_800AE6C0();
-        func_800D0530();
-        func_800B243C(arg0);
-    } 
-    
-    else if (arg1 & 1) {
-        func_800A1940(arg0);
-        func_800AE4A0(arg0);
+    partyMember = &g_battleChars.chars[partySlotIndex];
+    if (outcomeFlags & BATTLE_RESULT_OUTCOME_SUMMON_DAMAGE) {
+        ApplyBattleSummonHpDamage(partySlotIndex, outcomeFlags, hpAmount, partyMember, persistentStatus);
+    } else {
+        ApplyBattlePartyHpChange(partySlotIndex, outcomeFlags, hpAmount, partyMember, persistentStatus);
     }
 
-    func_800A184C(arg0, arg1, arg2);
-    func_800A1888(arg0);
-}
-
-/**
- * @brief Clear entity field 0x24 and status bits 3 and 2 at offset 0x8C,
- * then call func_800A589C.
- *
- * Computes entity address at D_800ED148 + a0 * 0xD0. Clears the word at
- * entity offset 0x24, then clears bits 3 and 2 of entity offset 0x8C,
- * and calls func_800A589C with the entity index.
- *
- * @param a0 Entity index (stride 0xD0).
- */
-void func_800A1C98(s32 arg0) {
-    D_800ED148.entities[arg0].curAtb = 0;
-    D_800ED148.entities[arg0].controlFlags &= ~8;
-    D_800ED148.entities[arg0].controlFlags &= ~4;
-    func_800A589C(arg0);
-}
-
-/**
- * @brief Check entity flags and trigger reset if flagged.
- *
- * Computes the entity at D_800ED148 + a0 * 0xD0. If bit 16 of the word
- * at +0x18 is set, or bit 0 of the halfword at +0x90 is set, calls
- * func_800A1C98 and func_800A84CC with the entity index.
- *
- * @param a0 Entity index (stride 0xD0 in D_800ED148).
- */
-void func_800A1CFC(s32 arg0) {
-    if ((D_800ED148.entities[arg0].flags & 0x10000) || (D_800ED148.entities[arg0].status & 1)) {
-        func_800A1C98(arg0);
-        func_800A84CC(arg0);
+    if (persistentStatus & STATUS_KO) {
+        partyMember->currentHp = 0;
     }
+
+    RefreshBattleHpThresholdFlags(partySlotIndex, partyMember->currentHp,
+                                  &g_battleSystem.entities[partySlotIndex].status);
 }
 
-
-void func_800A1D78(s32 unused, s32 unused2, s32 arg2, BattleCharData* arg3, s32 unused3) {
-    arg3->summoningCurrentHp -= arg2;
-    
-    if (arg3->summoningCurrentHp <= 0) {
-        arg3->summoningCurrentHp = 0;
+void CommitBattleTargetHpAndStatus(s32 targetSlotIndex, s32 effectFlags, s32 outcomeFlags, u16 hpAmount, s32 persistentStatus, s32 battleStatus) {
+    if (effectFlags & BATTLE_RESULT_EFFECT_REFRESH_TARGET_MASKS) {
+        RefreshBattleTargetMasksIncludingKo();
     }
-}
 
-void func_800A1DA0(s32 unused, s32 arg1, s32 arg2, BattleCharData* arg3, s32 unused2) {
-    if (arg1 & 1) {
-        arg3->currentHp += arg2;
-        if (arg3->currentHp > arg3->maxHp) {
-            arg3->currentHp = arg3->maxHp;
-        }
-    } 
-    
+    if (targetSlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+        ApplyBattlePartyHpResult(targetSlotIndex, outcomeFlags, hpAmount, persistentStatus, battleStatus);
+        ApplyBattlePartyMemberStatusChanges(targetSlotIndex, persistentStatus, battleStatus);
+    }
+
     else {
-        arg3->currentHp -= arg2;
-        if (arg3->currentHp <= 0) {
-            arg3->currentHp = 0;
-        }
+        ClearBattleSlotIfKoOrEjected(targetSlotIndex);
+    }
+
+    SnapshotBattleEntityModelStatuses(targetSlotIndex);
+}
+
+void CommitBattleActionTargetResults(BattleTargetEffectResult *targetResult) {
+    ApplyPendingBattleMoogleDanceHealing(targetResult->primary.slotIndex);
+    ApplyPendingBattleInventoryChange(targetResult->primary.slotIndex);
+    CommitBattleTargetHpAndStatus(targetResult->primary.slotIndex, targetResult->primary.effectFlags,
+                  targetResult->primary.outcomeFlags, targetResult->primary.hpAmount,
+                  targetResult->primary.persistentStatus.value, targetResult->primary.battleStatus.value);
+
+    if (targetResult->secondary.slotIndex != BATTLE_INVALID_ENTITY_SLOT) {
+        CommitBattleTargetHpAndStatus(targetResult->secondary.slotIndex, targetResult->secondary.effectFlags,
+                      targetResult->secondary.outcomeFlags, targetResult->secondary.hpAmount,
+                      targetResult->secondary.persistentStatus.value, targetResult->secondary.battleStatus.value);
     }
 }
 
-void func_800A1E04(s32 arg0, s32 arg1, u16 arg2, s32 arg3, s32 unused) {
-    BattleCharData* temp_s0;
-
-    temp_s0 = &g_battleChars.chars[arg0];
-    if (arg1 & 0x20) {
-        func_800A1D78(arg0, arg1, arg2, temp_s0, arg3);
-    } 
-    
-    else {
-        func_800A1DA0(arg0, arg1, arg2, temp_s0, arg3);
-    }
-    
-    if (arg3 & 1) {
-        temp_s0->currentHp = 0;
-    }
-    
-    func_800A240C(arg0, temp_s0->currentHp, &D_800ED148.entities[arg0].status);
-}
-
-void func_800A1EC8(s32 arg0, s32 arg1, s32 arg2, u16 arg3, s32 arg4, s32 arg5) {
-    if (arg1 & 4) {
-        func_800AE6C0(arg0);
-    }
-    
-    if (arg0 < 3) {
-        func_800A1E04(arg0, arg2, arg3, arg4, arg5);
-        func_800A1AB8(arg0, arg4, arg5);
-    } 
-    
-    else {
-        func_800A1CFC(arg0);
-    }
-    
-    func_8009AFF0(arg0);
-}
-
-void func_800A1F74(SubEntry* arg0) {
-    func_8009EAEC(arg0->unk0);
-    func_8009CA14(arg0->unk0);
-    func_800A1EC8(arg0->unk0, arg0->unk2, arg0->unk3, arg0->unk6, arg0->unk4, arg0->unk8);
-    
-    if (arg0->unkC != 255) {
-        func_800A1EC8(arg0->unkC, arg0->unkE, arg0->unkF, arg0->unk12, arg0->unk10, arg0->unk14);
-    }
-}
-
-// this function is called when either a party member or enemy dies.
-void func_800A2008(s32 attackerId, s32 targetId, s32 arg2) {
-    if (attackerId < 3 && targetId > 2) { // if the attacker is a party member and the target is an enemy
-        if (arg2 != 254) {
-            g_gameState.chars[g_gameState.mainData.party.partyMembers[attackerId]].kills++;
+void RecordBattlePartyKillAndKoCounts(s32 attackerSlotIndex, s32 targetSlotIndex, s32 commandId) {
+    if (attackerSlotIndex < BATTLE_PARTY_SLOT_COUNT && targetSlotIndex >= BATTLE_PARTY_SLOT_COUNT) {
+        if (commandId != BATTLE_COMMAND_TYPE_GF_SUMMON) {
+            g_gameState.chars[g_gameState.mainData.party.partyMembers[attackerSlotIndex]].kills++;
         }
     }
 
-    if (targetId < 3) { // if the target is a party member
-        g_gameState.chars[g_gameState.mainData.party.partyMembers[targetId]].kos++;
+    if (targetSlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+        g_gameState.chars[g_gameState.mainData.party.partyMembers[targetSlotIndex]].kos++;
     }
 }
 
-/**
- * @brief Sum the kernel limit effects of a party member's statuses.
- *
- * @param arg0 Party slot.
- * @return Sum of the limit effects of every active status 1 and status 2 bit.
- */
-s32 func_800A20AC(s32 arg0) {
-    BattleCharData* temp_a0;
-    s32 i;
-    s32 mask;
-    s32 result;
+s32 CalculateBattleStatusCrisisWeight(s32 partySlotIndex) {
+    BattleCharData* partyMember;
+    s32 statusBitIndex;
+    s32 statusFlag;
+    s32 crisisWeight;
 
-    temp_a0 = &g_battleChars.chars[arg0];
-    result = 0;
-    
-    mask = 1;
-    for (i = 0; i < 8; i++) {
-        if (temp_a0->persistentStatus & mask) {
-            result += g_kernel.misc.status1LimitEffects[i];
-        }
-        
-        mask <<= 1;
-    }
-    
-    mask = 1;
-    for (i = 0; i < 24; i++) {
-        if (temp_a0->battleStatus & mask) {
-            result += g_kernel.misc.status2LimitEffects[i];
+    partyMember = &g_battleChars.chars[partySlotIndex];
+    crisisWeight = 0;
+
+    statusFlag = 1;
+    for (statusBitIndex = 0; statusBitIndex < (s32)sizeof(g_kernel.misc.status1LimitEffects); statusBitIndex++) {
+        if (partyMember->persistentStatus & statusFlag) {
+            crisisWeight += g_kernel.misc.status1LimitEffects[statusBitIndex];
         }
 
-        mask <<= 1;
+        statusFlag <<= 1;
     }
-    
-    return result;
+
+    statusFlag = 1;
+    for (statusBitIndex = 0; statusBitIndex < (s32)sizeof(g_kernel.misc.status2LimitEffects); statusBitIndex++) {
+        if (partyMember->battleStatus & statusFlag) {
+            crisisWeight += g_kernel.misc.status2LimitEffects[statusBitIndex];
+        }
+
+        statusFlag <<= 1;
+    }
+
+    return crisisWeight;
 }
 
-/**
- * @brief Count active party entities with display flag bit 0 set.
- *
- * Iterates through 3 party slots checking D_800ED148 (stride 0xD0) for
- * active flag bit 0 at +0x8C, and g_battleChars (stride 0x1D0) for display
- * flag bit 0 at +0x1B2. Returns count of entities with both flags set.
- *
- * @return Number of active displayed party members (0-3).
- */
-s32 func_800A2150(void) {
-    s32 i;
-    s32 val;
-    
-    for (i = val = 0; i < 3; i++) {
-        if ((D_800ED148.entities[i].controlFlags & 1) && (g_battleChars.chars[i].persistentStatus & STATUS_KO)) {
-            val++;
+s32 CountKnockedOutBattlePartyMembers(void) {
+    s32 partySlotIndex;
+    s32 knockedOutCount;
+
+    for (partySlotIndex = knockedOutCount = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        if ((g_battleSystem.entities[partySlotIndex].controlFlags & CTRL_ACTIVE) && (g_battleChars.chars[partySlotIndex].persistentStatus & STATUS_KO)) {
+            knockedOutCount++;
         }
     }
-    
-    return val;
+
+    return knockedOutCount;
 }
 
-/**
- * @brief Roll a party member's crisis level.
- *
- * Weighs the status limit effects and the KO'd allies against the member's
- * HP, scaled by its kernel crisis level HP multiplier, over a random divisor.
- *
- * @param arg0 Party slot.
- * @return Crisis level, 0-4.
- */
-s32 func_800A21B0(s32 arg0) {
-    BattleCharData* temp_s3;
-    s32 temp_a0;
-    u8 temp_s2;
+s32 RollBattlePartyCrisisLevel(s32 partySlotIndex) {
+    BattleCharData* partyMember;
+    s32 crisisLevel;
+    u8 hpMultiplier;
 
-    temp_s3 = &g_battleChars.chars[arg0];
-    temp_s2 = g_kernel.characters[D_800ED148.entities[arg0].comFileId].crisisLevelHpMultiplier;
+    partyMember = &g_battleChars.chars[partySlotIndex];
+    hpMultiplier = g_kernel.characters[g_battleSystem.entities[partySlotIndex].comFileId].crisisLevelHpMultiplier;
 
     if (!(g_battleConfig.sealedAbilities & SEALED_LIMIT_BREAK)) {
-        if (!(temp_s3->battleStatus & BATTLE_STATUS_CURSE)) {      
-            temp_a0 = ((((func_800A20AC(arg0) * 10) + 1600) + (func_800A2150() * 200)) - 
-                       ((temp_s3->currentHp * 10 * temp_s2) / temp_s3->maxHp)) / 
-                      (func_8009B15C() + 160) - 4;
-            if (temp_a0 > 0) {
-                if (temp_a0 > 4) {
-                    return 4;
+        if (!(partyMember->battleStatus & BATTLE_STATUS_CURSE)) {
+            crisisLevel = ((((CalculateBattleStatusCrisisWeight(partySlotIndex) * BATTLE_CRISIS_STAT_SCALE) + BATTLE_CRISIS_BASE_WEIGHT) + (CountKnockedOutBattlePartyMembers() * BATTLE_CRISIS_KNOCKED_OUT_PARTY_WEIGHT)) -
+                       ((partyMember->currentHp * BATTLE_CRISIS_STAT_SCALE * hpMultiplier) / partyMember->maxHp)) /
+                      (NextBattleRandomByte() + BATTLE_CRISIS_RANDOM_DIVISOR_BASE) - BATTLE_CRISIS_RESULT_BIAS;
+            if (crisisLevel > 0) {
+                if (crisisLevel > BATTLE_CRISIS_MAX_LEVEL) {
+                    return BATTLE_CRISIS_MAX_LEVEL;
                 }
-    
-                return temp_a0;
+
+                return crisisLevel;
             }
         }
     }
-    
+
     return 0;
 }
 
-/**
- * @brief Check if entity ability slot is available.
- *
- * Loads the ability index from entity[0xDA] at D_800ED148 + a0 * 0xD0,
- * computes ability_index * 60, and calls func_8009B79C to check
- * availability with mask 0xFF.
- *
- * @param a0 Entity slot index.
- * @return 1 if ability slot is available, 0 otherwise.
- */
-
-s32 func_800A2310(s32 arg0) {    
-    return func_8009B79C(D_800ED148.entities[arg0].crisisLevel * 60, 255) != 0? 1 : 0;
+s32 RollBattleRenzokukenFinisherChance(s32 actorSlotIndex) {
+    return RollBattleChance(g_battleSystem.entities[actorSlotIndex].crisisLevel * BATTLE_RENZOKUKEN_FINISHER_CHANCE_PER_CRISIS_LEVEL, BATTLE_RANDOM_BYTE_MAX) != 0 ? 1 : 0;
 }
 
-void func_800A2360(s32 arg0) {
-    u8 temp_v0;
-    
-    temp_v0 = func_800A21B0(arg0);
-    
-    D_800ED148.entities[arg0].crisisLevel = temp_v0;
-    
-    if (temp_v0 != 0) {
-        g_battleChars.chars[arg0].abilityCommands[0].flags |= BTL_CMD_LIMIT_READY;
+void RefreshBattlePartyLimitBreakAvailability(s32 partySlotIndex) {
+    u8 crisisLevel;
+
+    crisisLevel = RollBattlePartyCrisisLevel(partySlotIndex);
+
+    g_battleSystem.entities[partySlotIndex].crisisLevel = crisisLevel;
+
+    if (crisisLevel != 0) {
+        g_battleChars.chars[partySlotIndex].abilityCommands[0].flags |= BATTLE_COMMAND_FLAG_LIMIT_BREAK_READY;
     }
-    
+
     else {
-        g_battleChars.chars[arg0].abilityCommands[0].flags &= ~BTL_CMD_LIMIT_READY;
+        g_battleChars.chars[partySlotIndex].abilityCommands[0].flags &= ~BATTLE_COMMAND_FLAG_LIMIT_BREAK_READY;
     }
 }
 
-void func_800A240C(s32 arg0, s32 arg1, u16* status) {
-    u16 temp_a3;
+void RefreshBattleHpThresholdFlags(s32 entitySlotIndex, s32 currentHp, u16* persistentStatus) {
+    u16 statusWithoutHpThresholds;
 
-    temp_a3 = *status & ~(STATUS_HP_LOW | STATUS_HP_CRITICAL);
-    *status &= ~(STATUS_HP_LOW | STATUS_HP_CRITICAL);
-    
-    if (arg1 != 0) {
-        if (arg1 < (D_800ED148.entities[arg0].maxHp >> 1)) {
-            *status = temp_a3 | STATUS_HP_LOW;
-            
-            if (arg1 < (D_800ED148.entities[arg0].maxHp >> 2)) {
-                *status = temp_a3 | STATUS_HP_LOW | STATUS_HP_CRITICAL;
+    statusWithoutHpThresholds = *persistentStatus & ~(STATUS_HP_LOW | STATUS_HP_CRITICAL);
+    *persistentStatus &= ~(STATUS_HP_LOW | STATUS_HP_CRITICAL);
+
+    if (currentHp != 0) {
+        if (currentHp < (g_battleSystem.entities[entitySlotIndex].maxHp >> 1)) {
+            *persistentStatus = statusWithoutHpThresholds | STATUS_HP_LOW;
+
+            if (currentHp < (g_battleSystem.entities[entitySlotIndex].maxHp >> 2)) {
+                *persistentStatus = statusWithoutHpThresholds | STATUS_HP_LOW | STATUS_HP_CRITICAL;
             }
         }
     }
 }
 
-void func_800A2480(s32 arg0, s32 arg1, u16* arg2) {
-
-
-    if (D_800ED148.unk1300 == 0 && 
-       (D_800ED148.entities[arg0].unkC9 == 0) && 
-       ((arg1 == 0) || (*arg2 & 1))) {
-        if (!(D_800ED148.entities[arg0].controlFlags & 0x20)) {
-            *arg2 |= 1;
+void UpdateBattleKoOrHpThresholdFlags(s32 entitySlotIndex, s32 currentHp, u16* persistentStatus) {
+    if (g_battleSystem.deferKoProcessing == 0 &&
+        g_battleSystem.entities[entitySlotIndex].remainingHitCount == 0 &&
+        (currentHp == 0 || (*persistentStatus & STATUS_KO))) {
+        if (!(g_battleSystem.entities[entitySlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_HAS_DEATH_AI_SCRIPT)) {
+            *persistentStatus |= STATUS_KO;
         }
-    } 
-        
-    else {
-        func_800A240C(arg0, arg1, arg2);
+    } else {
+        RefreshBattleHpThresholdFlags(entitySlotIndex, currentHp, persistentStatus);
     }
 }
 
-/**
- * @brief Call func_8009B924 with constants 0x7A and 0x030E77FF.
- *
- * @param a0 First argument passed through.
- */
-void func_800A2520(s32 a0) {
-    func_8009B924(a0, 122, 0x030E77FF);
+void ClearBattlePetrifyConflictingStatuses(s32 entitySlotIndex) {
+    RemoveBattleEntityStatuses(entitySlotIndex, BATTLE_PETRIFY_PERSISTENT_STATUS_CLEAR_MASK,
+                               BATTLE_PETRIFY_TEMPORARY_STATUS_CLEAR_MASK);
 }
 
-/**
- * @brief Call func_8009B924 with constants 0x7E and 0x0180560D.
- *
- * @param a0 First argument passed through.
- */
-void func_800A2548(s32 a0) {
-    func_8009B924(a0, 126, 0x0180560D);
+void ClearBattleInvincibilityConflictingStatuses(s32 entitySlotIndex) {
+    RemoveBattleEntityStatuses(entitySlotIndex, BATTLE_INVINCIBILITY_PERSISTENT_STATUS_CLEAR_MASK,
+                               BATTLE_INVINCIBILITY_TEMPORARY_STATUS_CLEAR_MASK);
 }
 
-/**
- * @brief Call func_8009B924 with constants 0x37E and 0x038E7FFF.
- *
- * @param a0 First argument passed through.
- */
-void func_800A2570(s32 a0) {
-    func_8009B924(a0, 894, 0x038E7FFF);
+void ClearBattleStatusesOnDefeat(s32 entitySlotIndex) {
+    RemoveBattleEntityStatuses(entitySlotIndex, BATTLE_DEFEAT_PERSISTENT_STATUS_CLEAR_MASK,
+                               BATTLE_DEFEAT_TEMPORARY_STATUS_CLEAR_MASK);
 }
 
-void func_800A2598(s32 arg0, s8 arg1) {
-    D_800ED148.entities[arg0].unk88 = D_800EE4C0.unk0;
-    D_800ED148.entities[arg0].unk8D = D_800ED148.entities[D_800EE4C0.unk0].comFileId;
-    D_800ED148.entities[arg0].unk8B = D_800ED148.unk1310;
-    D_800ED148.entities[arg0].unk8F = D_800EE4C0.statusCode;
-    D_800ED148.entities[arg0].unk8C = D_800EEBB9;
-    D_800ED148.entities[arg0].trigType = arg1;
-    D_800ED148.entities[arg0].trigKey = D_800ED148.unk12F8;
-    D_800ED148.unk12F8++;
+static void RecordBattleAiReactionTrigger(s32 targetSlotIndex, s8 aiScriptType) {
+    g_battleSystem.entities[targetSlotIndex].lastAttackerSlotIndex = g_battleCommandBuffer.actorSlotIndex;
+    g_battleSystem.entities[targetSlotIndex].lastAttackerComFileId = g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].comFileId;
+    g_battleSystem.entities[targetSlotIndex].lastAttackCommandId = g_battleSystem.activeCommandId;
+    g_battleSystem.entities[targetSlotIndex].lastAttackAbilityId = g_battleCommandBuffer.primaryAbilityId;
+    g_battleSystem.entities[targetSlotIndex].lastAttackElementMask = g_battleAttackElementMask;
+    g_battleSystem.entities[targetSlotIndex].pendingAiScriptType = aiScriptType;
+    g_battleSystem.entities[targetSlotIndex].aiTriggerSequence = g_battleSystem.aiTriggerCount;
+    g_battleSystem.aiTriggerCount++;
 }
 
-void func_800A2638(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
-    if (arg2 == 0) {
-        if (!(arg1 & 1) && (arg0 != 0)) {
-            D_800ED148.entities[arg3].unk8E = 0;
+static void RecordBattlePrimaryDamageFlag(s32 hpAmount, s32 outcomeFlags, s32 isSecondaryResult, s32 targetSlotIndex) {
+    if (isSecondaryResult == 0) {
+        if (!(outcomeFlags & BATTLE_RESULT_OUTCOME_HEAL) && hpAmount != 0) {
+            g_battleSystem.entities[targetSlotIndex].lastPrimaryResultWasNonDamaging = 0;
             return;
         }
-        
-        D_800ED148.entities[arg3].unk8E = 1;
+
+        g_battleSystem.entities[targetSlotIndex].lastPrimaryResultWasNonDamaging = 1;
     }
 }
 
-void func_800A26A0(s32 arg0) {
-    if ((D_800ED148.entities[arg0].status & 1) 
-        && !(D_800ED148.unk130E & 3) 
-        && (arg0 > 2) 
-        && !(D_800ED148.entities[arg0].controlFlags & 0x20)) {
-        D_800EE4C0.flags5 = (D_800EE4C0.flags5 & 0x8F) | 0x40;
+void SetBattleEnemyDeathEffectFlag(s32 targetSlotIndex) {
+    if ((g_battleSystem.entities[targetSlotIndex].status & STATUS_KO)
+        && !(g_battleSystem.attackFlags & BATTLE_ATTACK_REACTION_TYPE_MASK)
+        && (targetSlotIndex >= BATTLE_ENEMY_SLOT_FIRST)
+        && !(g_battleSystem.entities[targetSlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_HAS_DEATH_AI_SCRIPT)) {
+        g_battleCommandBuffer.effectFlags = (g_battleCommandBuffer.effectFlags & ~BATTLE_ACTION_EFFECT_REACTION_MASK)
+            | BATTLE_RESULT_EFFECT_ENEMY_DEATH;
     }
 }
 
-void func_800A2724(s32 arg0, s32 arg1, u8* arg2, u8* arg3, s32 arg4, s8* arg5, u16* arg6, s32* arg7, s32 arg8) {
-    s32 var_a0;
-    s32 var_s1;
-    
-    func_800A2638(arg1, *arg2, arg8, arg0);
-    if (D_800ED148.entities[arg0].flags & 0x800) {
-        func_800A2548(arg0);
-    } 
-    
-    else if (D_800ED148.entities[arg0].status & 4) {
-        func_800A2520(arg0);
-    } 
-    
-    else if (D_800ED148.entities[arg0].flags & 0x02000000) {
-        func_8009B924(arg0, 16, 0);
+void ApplyBattleTargetHpAndStatusResult(
+    s32 targetSlotIndex, s32 hpAmount, u8 *outcomeFlags, u8 *effectFlags,
+    s32 attackerSlotIndex, s8 *hitAnimationId, u16 *appliedPersistentStatus,
+    s32 *appliedBattleStatus, s32 isSecondaryResult
+) {
+    s32 remainingSummonHp;
+    s32 remainingHp;
+
+    RecordBattlePrimaryDamageFlag(hpAmount, *outcomeFlags, isSecondaryResult, targetSlotIndex);
+    if (g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_INVINCIBLE) {
+        ClearBattleInvincibilityConflictingStatuses(targetSlotIndex);
     }
 
-    var_s1 = D_800ED148.entities[arg0].currentHp;
-    if ((arg0 < 3) && (D_800ED148.entities[arg0].hpDisplay != 0) && (D_800ED148.entities[arg0].flags & 0x80000000) && !(*arg3 & 1) && (g_battleChars.chars[arg0].summoningTimeLeft != 0) && !(*arg2 & 1)) {
-        var_a0 = D_800ED148.entities[arg0].hpDisplay - arg1;
-        if (var_a0 < 0) {
-            var_a0 = 0;
+    else if (g_battleSystem.entities[targetSlotIndex].status & STATUS_PETRIFY) {
+        ClearBattlePetrifyConflictingStatuses(targetSlotIndex);
+    }
+
+    else if (g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_ANGEL_WING) {
+        RemoveBattleEntityStatuses(targetSlotIndex, 16, 0);
+    }
+
+    remainingHp = g_battleSystem.entities[targetSlotIndex].currentHp;
+    if (targetSlotIndex < BATTLE_PARTY_SLOT_COUNT &&
+        g_battleSystem.entities[targetSlotIndex].actionTarget.hpDisplay != 0 &&
+        (g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_GF_SUMMONING) &&
+        !(*effectFlags & BATTLE_RESULT_EFFECT_SUPPRESS_HP_DISPLAY) &&
+        g_battleChars.chars[targetSlotIndex].summoningTimeLeft != 0 &&
+        !(*outcomeFlags & BATTLE_RESULT_OUTCOME_HEAL)) {
+        remainingSummonHp = g_battleSystem.entities[targetSlotIndex].actionTarget.hpDisplay - hpAmount;
+        if (remainingSummonHp < 0) {
+            remainingSummonHp = 0;
         }
-        
-        D_800ED148.entities[arg0].hpDisplay = var_a0;
-        if (var_a0 == 0) {
-            g_gameState.gfs[g_battleChars.chars[arg0].summoningGfId - 64].kos++;
+
+        g_battleSystem.entities[targetSlotIndex].actionTarget.hpDisplay = remainingSummonHp;
+        if (remainingSummonHp == 0) {
+            g_gameState.gfs[g_battleChars.chars[targetSlotIndex].summoningGfId - BATTLE_GF_ID_BASE].kos++;
         }
-        
-        func_800A2480(arg0, D_800ED148.entities[arg0].currentHp, &D_800ED148.entities[arg0].status);
-        *arg2 |= 0x20;
-    } 
-    
+
+        UpdateBattleKoOrHpThresholdFlags(targetSlotIndex, g_battleSystem.entities[targetSlotIndex].currentHp, &g_battleSystem.entities[targetSlotIndex].status);
+        *outcomeFlags |= BATTLE_RESULT_OUTCOME_SUMMON_DAMAGE;
+    }
+
     else {
-        if (*arg2 & 1) {
-            var_s1 += arg1;
-            if (D_800ED148.entities[arg0].maxHp < var_s1) {
-                var_s1 = D_800ED148.entities[arg0].maxHp;
+        if (*outcomeFlags & BATTLE_RESULT_OUTCOME_HEAL) {
+            remainingHp += hpAmount;
+            if (g_battleSystem.entities[targetSlotIndex].maxHp < remainingHp) {
+                remainingHp = g_battleSystem.entities[targetSlotIndex].maxHp;
             }
         }
-        
-        else {
-            if ((arg4 >= 3) && (arg1 != 0) && (g_battleChars.chars[arg0].characterAbilities & CHAR_ABILITY_RETURN_DAMAGE)) {
-                D_800ED148.entities[arg0].unkCC += arg1;
-            }
-            
-            var_s1 -= arg1;
-            if (var_s1 < 0) {
-                var_s1 = 0;
-            }
-        }
-        
-        func_800A240C(arg0, var_s1, &D_800ED148.entities[arg0].status);
-    }
-    
-    func_800A26A0(arg0);
 
-    if ((var_s1 == 0) || (D_800ED148.entities[arg0].status & 1) || (D_800ED148.entities[arg0].flags & 0x10000)) {
-        D_800ED148.entities[arg0].currentHp = 0;
-        
-        if ((D_800ED148.unk1300 == 0) && (D_800ED148.entities[arg0].unkC9 == 0)) {
-            D_800ED148.entities[arg0].status |= 1;
-            if (arg0 < 3) {
-                func_800A2570(arg0);
-                if (!(D_800ED148.entities[arg0].flags & 0x10000) && (func_800B1D4C(arg0, arg4) != 0)) {
-                    D_800ED148.unk12F9 = 1;
-                    func_800A2598(arg0, 3);
+        else {
+            if ((attackerSlotIndex >= BATTLE_PARTY_SLOT_COUNT) && (hpAmount != 0) && (g_battleChars.chars[targetSlotIndex].characterAbilities & CHAR_ABILITY_RETURN_DAMAGE)) {
+                g_battleSystem.entities[targetSlotIndex].returnDamageAccumulator += hpAmount;
+            }
+
+            remainingHp -= hpAmount;
+            if (remainingHp < 0) {
+                remainingHp = 0;
+            }
+        }
+
+        RefreshBattleHpThresholdFlags(targetSlotIndex, remainingHp, &g_battleSystem.entities[targetSlotIndex].status);
+    }
+
+    SetBattleEnemyDeathEffectFlag(targetSlotIndex);
+
+    if ((remainingHp == 0) || (g_battleSystem.entities[targetSlotIndex].status & STATUS_KO) || (g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_EJECT)) {
+        g_battleSystem.entities[targetSlotIndex].currentHp = 0;
+
+        if ((g_battleSystem.deferKoProcessing == 0) && (g_battleSystem.entities[targetSlotIndex].remainingHitCount == 0)) {
+            g_battleSystem.entities[targetSlotIndex].status |= STATUS_KO;
+            if (targetSlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+                ClearBattleStatusesOnDefeat(targetSlotIndex);
+                if (!(g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_EJECT) && (ShouldQueueBattleAngeloReverseOnRinoaDefeat(targetSlotIndex, attackerSlotIndex) != 0)) {
+                    g_battleSystem.battleEndCheckDeferred = 1;
+                    RecordBattleAiReactionTrigger(targetSlotIndex, BATTLE_AI_SCRIPT_DEATH);
                 }
-                
-                *arg3 |= 0xC;
-                func_800A2008(arg4, arg0, D_800EE4C0.unk1);
-            } 
-            
+
+                *effectFlags |= BATTLE_ACTION_EFFECT_PARTY_DEATH_MASK;
+                RecordBattlePartyKillAndKoCounts(attackerSlotIndex, targetSlotIndex, g_battleCommandBuffer.commandId);
+            }
+
             else {
-                if (!(D_800ED148.entities[arg0].controlFlags & 0x40000)) {
-                    func_800AF068(arg0);
-                    func_800AEF34(arg0);
-                    func_800AFB5C(arg4, arg0, D_800EE4C0.unk1, D_800EE4C0.statusCode);
-                    func_800A2008(arg4, arg0, D_800EE4C0.unk1);
-                    D_800ED148.entities[arg0].controlFlags |= 0x40000;
+                if (!(g_battleSystem.entities[targetSlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_DEFEAT_RECORDED)) {
+                    TryAddBattleEnemyCardDrop(targetSlotIndex);
+                    TryAddBattleEnemyItemDrop(targetSlotIndex);
+                    AccumulateBattleExpApAndGfKills(attackerSlotIndex, targetSlotIndex, g_battleCommandBuffer.commandId, g_battleCommandBuffer.primaryAbilityId);
+                    RecordBattlePartyKillAndKoCounts(attackerSlotIndex, targetSlotIndex, g_battleCommandBuffer.commandId);
+                    g_battleSystem.entities[targetSlotIndex].controlFlags |= BATTLE_ENTITY_CONTROL_DEFEAT_RECORDED;
                 }
-                
-                if (D_800ED148.entities[arg0].controlFlags & 0x20) {
-                    if (!(D_800ED148.entities[arg0].flags & 0x10000)) {
-                        func_800A2598(arg0, 3);
-                        func_800ACF84(arg0, 4);
-                        D_800ED148.entities[arg0].status &= ~1;
+
+                if (g_battleSystem.entities[targetSlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_HAS_DEATH_AI_SCRIPT) {
+                    if (!(g_battleSystem.entities[targetSlotIndex].flags & BATTLE_STATUS_EJECT)) {
+                        RecordBattleAiReactionTrigger(targetSlotIndex, BATTLE_AI_SCRIPT_DEATH);
+                        DispatchBattleEntityAiScriptEvent(targetSlotIndex, BATTLE_AI_SCRIPT_PRE_DEATH);
+                        g_battleSystem.entities[targetSlotIndex].status &= ~STATUS_KO;
                     }
                 }
-                
+
                 else {
-                    func_800A2570(arg0);
-                    *arg3 |= 8;
-                    *arg5 = 3;
-                }
-            }
-        }
-    } 
-    
-    else {
-        D_800ED148.entities[arg0].currentHp = var_s1;
-        if ((arg8 == 0) && (D_800ED148.unk12F5 == 0)) {
-            if (arg0 < 3) {
-                func_800A2598(arg0, 2);
-            } 
-            
-            else if (D_800ED148.unk12F2 != 0) {
-                func_800A2598(arg0, 2);
-                if ((D_800ED148.entities[arg0].controlFlags & 0x10) && (D_800ED148.unk1300 == 0) && (D_800ED148.entities[arg0].unkC9 == 0)) {
-                    func_800ACF84(arg0, 4);
+                    ClearBattleStatusesOnDefeat(targetSlotIndex);
+                    *effectFlags |= BATTLE_RESULT_EFFECT_DEATH_REACTION;
+                    *hitAnimationId = BATTLE_HIT_ANIMATION_DEATH;
                 }
             }
         }
     }
-    
-    func_8009AFF0(arg0);
-    *arg6 = D_800ED148.entities[arg0].statusBackup;
-    *arg7 = D_800ED148.entities[arg0].flagsBackup;
+
+    else {
+        g_battleSystem.entities[targetSlotIndex].currentHp = remainingHp;
+        if ((isSecondaryResult == 0) && (g_battleSystem.suppressHitAiTrigger == 0)) {
+            if (targetSlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+                RecordBattleAiReactionTrigger(targetSlotIndex, BATTLE_AI_SCRIPT_COUNTER);
+            }
+
+            else if (g_battleSystem.activeActionTaskQueueIndex != 0) {
+                RecordBattleAiReactionTrigger(targetSlotIndex, BATTLE_AI_SCRIPT_COUNTER);
+                if ((g_battleSystem.entities[targetSlotIndex].controlFlags & BATTLE_AI_ENTITY_ENEMY) && (g_battleSystem.deferKoProcessing == 0) && (g_battleSystem.entities[targetSlotIndex].remainingHitCount == 0)) {
+                    DispatchBattleEntityAiScriptEvent(targetSlotIndex, BATTLE_AI_SCRIPT_PRE_DEATH);
+                }
+            }
+        }
+    }
+
+    SnapshotBattleEntityModelStatuses(targetSlotIndex);
+    *appliedPersistentStatus = g_battleSystem.entities[targetSlotIndex].modelPersistentStatus;
+    *appliedBattleStatus = g_battleSystem.entities[targetSlotIndex].modelBattleStatus;
 }
 
-/**
- * @brief Check battle status flags and optionally store adjusted value.
- *
- * Reads g_gameState.chocobo and tests bit flags. If bit 0 is clear, returns 0.
- * If bit 1 is set, returns 1. Otherwise, stores chocoboData->bokoAttack + 2
- * into *a0 as a halfword and returns 2.
- *
- * @param a0 Pointer to halfword destination (written only if returning 2).
- * @return 0, 1, or 2 depending on flag state.
- */
-s32 func_800A2CE4(s16* arg0) {
+s32 ResolveBattleBokoAttack(u16* abilityId) {
     ChocoboWorldData* chocoboData = &g_gameState.chocobo;
     
-    if (chocoboData->flags & 1) {
-        if (!(chocoboData->flags & 2)) {
-            *arg0 = chocoboData->bokoAttack + 2;
-            return 2;
+    if (chocoboData->flags & CHOCOBO_WORLD_BOKO_ACQUIRED) {
+        if (!(chocoboData->flags & CHOCOBO_WORLD_BOKO_AWAY)) {
+            *abilityId = chocoboData->bokoAttack + BATTLE_BOKO_ATTACK_ID_BASE;
+            return BATTLE_BOKO_ATTACK_AVAILABLE;
         }
        
-        return 1;
+        return BATTLE_BOKO_AWAY;
     }
     
-    return 0;
+    return BATTLE_BOKO_NOT_ACQUIRED;
 }
 
-s32 func_800A2D24(void) {
-    u32 result;
-    ChocoboWorldData* chocoboData = &g_gameState.chocobo;
+s32 PrepareBattleMiniMogDance(void) {
+    u32 requiredGil;
+    ChocoboWorldData * chocoboData = &g_gameState.chocobo;
 
-    D_800ED148.effectMult = chocoboData->bokoLevel;
+    g_battleSystem.moogleDanceHealingPercent = chocoboData->bokoLevel;
     if (chocoboData->bokoLevel == 0) {
-        D_800ED148.effectMult = 1;
+        g_battleSystem.moogleDanceHealingPercent = BATTLE_MINIMOG_MIN_HEALING_PERCENT;
     }
 
-    if ((chocoboData->flags & CHOCOBO_WORLD_MINIMOG_WITH_BOKO) && (chocoboData->flags & CHOCOBO_WORLD_MINIMOG_FOUND) &&
-        !(chocoboData->flags & CHOCOBO_WORLD_BOKO_AWAY) && chocoboData->flags & CHOCOBO_WORLD_BOKO_ACQUIRED) {
-        result = func_800A6DD8() * 100;
-        if (g_gameState.mainData.partyLockFlag & 1) {
-            if (g_gameState.mainData.party.dreamGil >= result) {
-                g_gameState.mainData.party.dreamGil -= result;
-                return 2;
+    if ((chocoboData->flags & CHOCOBO_WORLD_MINIMOG_WITH_BOKO) &&
+        (chocoboData->flags & CHOCOBO_WORLD_MINIMOG_FOUND) &&
+        !(chocoboData->flags & CHOCOBO_WORLD_BOKO_AWAY) &&
+        (chocoboData->flags & CHOCOBO_WORLD_BOKO_ACQUIRED)) {
+        requiredGil = CalculateAverageBattlePartyLevel() * BATTLE_MINIMOG_GIL_PER_LEVEL;
+        if (g_gameState.mainData.partyLockFlag & PARTY_LOCK_LOCKED) {
+            if (g_gameState.mainData.party.dreamGil >= requiredGil) {
+                g_gameState.mainData.party.dreamGil -= requiredGil;
+                return BATTLE_MINIMOG_READY;
             }
-            
-            return 1;
-        }
-        
-        if (g_gameState.mainData.party.gil >= result) {
-            g_gameState.mainData.party.gil -= result;
-            return 2;
+        } else if (g_gameState.mainData.party.gil >= requiredGil) {
+            g_gameState.mainData.party.gil -= requiredGil;
+            return BATTLE_MINIMOG_READY;
         }
 
-        return 1;
+        return BATTLE_MINIMOG_INSUFFICIENT_GIL;
     }
-    
-    return 0;
+
+    return BATTLE_MINIMOG_UNAVAILABLE;
 }
 
-/**
- * @brief Return the Duel timer for an entity's crisis level.
- *
- * @param a0 Entity index (stride 208).
- * @return g_kernel.misc.duel[crisisLevel - 1].timer.
- */
-u8 func_800A2E04(s32 arg0) {
-    return g_kernel.misc.duel[D_800ED148.entities[arg0].crisisLevel - 1].timer;
+u8 GetDuelStartSequenceIndex(s32 actorSlotIndex) {
+    return g_kernel.misc.duel[g_battleSystem.entities[actorSlotIndex].crisisLevel - 1].startSequence;
 }
 
-/**
- * @brief Look up a halfword value from a table using entity ability data.
- *
- * Calls func_8009B7BC(2) to get a base offset, then indexes into
- * D_800ED148 entity table at stride 0xD0 to read ability byte at +0xDA.
- * Combines that with the base offset and a0 to read a halfword from
- * offset 0x150.
- *
- * @param a0 Table base pointer or offset.
- * @param a1 Entity index (stride 0xD0).
- * @return Halfword value from computed table location.
- */
-u16 func_800A2E48(BattleEntityData* arg0, s32 index) {
-    s32 result = func_8009B7BC(2);
-    
-    return arg0->unk150[D_800ED148.entities[index].crisisLevel + result];
+u16 RollBattleRenzokukenEffectId(BattleEntityData* enemyData, s32 actorSlotIndex) {
+    s32 randomOffset = GetBattleRandomInclusive(BATTLE_RENZOKUKEN_EFFECT_ROLL_MAX);
+
+    return enemyData->renzokukenEffectIds[g_battleSystem.entities[actorSlotIndex].crisisLevel + randomOffset];
 }
 
-s32 func_800A2EB8(s32 arg0, s32 flags) {
-    s32 var_a0;
-    s32 mask;
-    s32 i;
+s32 SelectAvailableBattleLimitBreakIndex(s32 level, s32 availableMask) {
+    s32 candidateIndex;
+    s32 candidateMask;
+    s32 bitIndex;
 
-    var_a0 = arg0 - 1;
-    if (var_a0 < 0) {
-        var_a0 = 0;
+    candidateIndex = level - 1;
+    if (candidateIndex < 0) {
+        candidateIndex = 0;
     }
 
     do {
-        mask = 1;
-        for (i = 0; i < var_a0; i++) {
-            mask <<= 1;
+        candidateMask = 1;
+        for (bitIndex = 0; bitIndex < candidateIndex; bitIndex++) {
+            candidateMask <<= 1;
         }
 
-        var_a0--;
-    } while (!(mask & flags));
+        candidateIndex--;
+    } while (!(candidateMask & availableMask));
 
-    return var_a0 + 1;
+    return candidateIndex + 1;
 }
 
-s32 func_800A2EF8(s32 arg0, s32 arg1) {
-    s32 i;
+s32 HasBattleMagicForCast(s32 actorSlotIndex, s32 magicId) {
+    s32 magicSlotIndex;
 
-    if (arg0 > 2) {
+    if (actorSlotIndex >= BATTLE_PARTY_SLOT_COUNT) {
         return 1;
     }
 
-    for (i = 0; i < 32; i++) {
-        if (g_battleChars.chars[arg0].magicArgs[i].id == arg1) {
+    for (magicSlotIndex = 0; magicSlotIndex < MAGIC_SLOT_COUNT; magicSlotIndex++) {
+        if (g_battleChars.chars[actorSlotIndex].magicArgs[magicSlotIndex].id == magicId) {
             return 1;
         }
     }
-    
+
     return 0;
 }
 
-/**
- * @brief Look up ability flag and value, then call func_800E1880.
- *
- * Reads the Shot index from D_800ED148[0x1324] and the entity index from
- * D_800ED148[0xF]. Checks bit 0x10 of the Shot's target info, then calls
- * func_800E1880 with the inverted flag and the Shot timer for the entity's
- * crisis level.
- */
-void func_800A2F54(void) {
-    s32 result = g_kernel.shot[D_800ED148.unk1324].targetInfo & TARGET_INFO_SINGLE;
-    
-    func_800E1880(!result, g_kernel.misc.shotTimers[D_800ED148.entities[D_800ED148.header.entityRef].crisisLevel - 1]);
+void StartIrvineShotForCurrentActor(void) {
+    s32 singleTarget = g_kernel.shot[g_battleSystem.shotAmmoIndex].targetInfo & TARGET_INFO_SINGLE;
+
+    InitializeIrvineShotLimitBreak(
+        !singleTarget,
+        g_kernel.misc.shotTimers[g_battleSystem.entities[g_battleSystem.header.activeActorSlotIndex].crisisLevel - 1]
+    );
 }
 
 
-/**
- * @brief Hand func_800DEAA4 the Duel start sequence for the actor's crisis level.
- */
-void func_800A2FC8(void) {    
-    func_800DEAA4(D_800ED148.unk131A, g_kernel.misc.duel[D_800ED148.entities[D_800ED148.header.entityRef].crisisLevel - 1].startSequence);
+void StartDuelForCurrentActor(void) {
+    s32 actorSlotIndex = g_battleSystem.header.activeActorSlotIndex;
+
+    InitializeDuelLimitBreak(g_battleSystem.duelSequenceIndex,
+                             g_kernel.misc.duel[g_battleSystem.entities[actorSlotIndex].crisisLevel - 1].timerUnits);
 }
 
-
-void func_800A302C(void) {
-    func_800DEA58(D_800ED148.unk131A);
+void RefreshCurrentDuelMoveChoices(void) {
+    RefreshDuelMoveChoices(g_battleSystem.duelSequenceIndex);
 }
 
-/**
- * @brief Add an entry to the command table at D_800ED148+0xEFC.
- *
- * Reads the current table index from D_800ED148[0x1302], computes the
- * entry pointer (stride 24), and stores the provided fields.
- *
- * @param a0 First byte field (offset 0).
- * @param a1 Second byte field (offset 1).
- * @param a2 Halfword field (offset 4).
- * @param a3 Third byte field (offset 2).
- * @param arg5 Halfword field (offset 6).
- */
-void func_800A3054(s32 arg0, s32 arg1, s32 arg2, s32 arg3, s32 arg4) {
-    BattleUnkDE8* temp_v0;
+void SetBattleQueuedFollowUpAction(s32 actorSlotIndex, s32 commandId, s32 abilityId, s32 secondaryAbilityId, s32 targetMask) {
+    BattleQueuedAction *followUpAction;
 
-    temp_v0 = &D_800ED148.arrayDE8[1][D_800ED148.unk1302][1];
-    temp_v0->link.fwd  = arg0;
-    temp_v0->link.bwd  = arg1;
-    temp_v0->unk4      = arg2;
-    temp_v0->link.unk2 = arg3;
-    temp_v0->link.unk3 = 0;
-    temp_v0->unk6[0]   = arg4;
+    followUpAction = &g_battleSystem.actionQueueEntries[BATTLE_EXECUTING_ACTION_QUEUE_BANK][g_battleSystem.activeQueueSlotIndex]
+        [BATTLE_ACTION_QUEUE_FOLLOW_UP_ENTRY];
+    followUpAction->actorSlotIndex = actorSlotIndex;
+    followUpAction->commandId = commandId;
+    followUpAction->actionId.abilityId = abilityId;
+    followUpAction->secondaryAbilityId = secondaryAbilityId;
+    followUpAction->commandParameter = 0;
+    followUpAction->targetMasks[0] = targetMask;
 }
 
-/**
-* enemyId is the id of the enemy you are using draw on (3-5) 
-*/
+s32 IsBattleEnemyDrawOption(s32 enemyEntitySlotIndex, s32 magicOrGfId) {
+    s32 drawSlotIndex;
 
-s32 func_800A3094(s32 enemyId, s32 arg1) {
-    s32 i;
-
-    for (i = 0; i < 4; i++) {
-        if (D_800EE9E8.subEntries[enemyId - 3].array0[i].unk0 == arg1) {
+    for (drawSlotIndex = 0; drawSlotIndex < BATTLE_DRAW_OPTION_COUNT; drawSlotIndex++) {
+        if (g_battleItemAndEnemyTable.enemyEntries[enemyEntitySlotIndex - BATTLE_PARTY_SLOT_COUNT]
+                .drawSlots[drawSlotIndex].magicOrGfId == magicOrGfId) {
             return 1;
         }
     }
-    
+
     return 0;
 }
 
-void func_800A30E4(void) {
-    D_800ED148.unk5C1 = 0;
-    D_800ED148.unk5C0 = 0;
+void ResetBattleActionQueueIndices(void) {
+    g_battleSystem.actionResultIndex = 0;
+    g_battleSystem.actionEntryIndex = 0;
 }
 
-/**
- * @brief Queue a battle action.
- *
- * Resolves the action's hit count, attack animation and name from the
- * kernel entry for @p arg1 (party actors may remap the command first), then
- * records the action in D_800EE4C0 and the next battle entry.
- *
- * @param arg0 Acting entity.
- * @param arg1 Battle command, or an internal action type (236 and up).
- * @param arg2 Spell, item, ability or attack ID for the command.
- * @param arg3 Secondary ID, e.g. the Renzokuken finisher or Combine attack.
- * @param arg4 Target entity (the attack animation for action 252).
- * @param arg5 Target mask.
- * @param arg6 Value stored in the entry's unk2.
- * @return 0.
- */
-s32 func_800A30F8(s32 arg0, u8 arg1, u16 arg2, u8 arg3, u8 arg4, u16 arg5, u8 arg6) {
-    s32 sp30;
-    u16 sp2E;
-    u8 sp2A;
+s32 PrepareBattleAction(s32 actorSlotIndex, u8 commandId, u16 abilityId, u8 secondaryAbilityId,
+                        u8 commandParameter, u16 targetMask, u8 animationSequenceId, ...) {
+    s32 cameraAnimationSelection;
+    u16 effectId;
+    BattleActionPreparationByte actionByte;
     u8 pad[2];
-    u8 sp20[2];
-    BattleEntry* temp_s6;
-    s32 temp_v0_5;
-    s32 i;
-    s32 var_s3;
-    u8* var_s2;
-    
-    sp30 = 255;
-    var_s3 = 1;
-    D_800ED148.unk1300 = 0;
-    temp_s6 = &D_800ED148.entries[D_800ED148.unk5C0];
-    
-    if (arg0 < 3) {
-        arg6 = 0;
-        if ((arg1 == 4 || arg1 == 13) && g_kernel.battleItems[arg2].attackType == 14) {
-            arg1 = 244;
-            arg3 = arg2;
-            if (arg2 == 30) {
-                D_800ED148.unk1321 = 1;
-                
-                switch (func_800A2CE4(&arg2)) {
-                    case 0:
-                        arg2 = 65528;
+    u8 drawQuantityText[2];
+    BattleActionCommand *actionEntry;
+    s32 finisherId;
+    s32 stockedSpellCount;
+    s32 hitCount;
+    u8* actionName;
+
+    cameraAnimationSelection = 255;
+    hitCount = 1;
+    g_battleSystem.deferKoProcessing = 0;
+    actionEntry = &g_battleSystem.entries[g_battleSystem.actionEntryIndex];
+
+    if (actorSlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+        animationSequenceId = 0;
+        if ((commandId == BATTLE_COMMAND_ITEM || commandId == BATTLE_COMMAND_DOUBLE_ITEM) && g_kernel.battleItems[abilityId].attackType == BATTLE_ITEM_ATTACK_TYPE_GF_SUMMON) {
+            commandId = BATTLE_COMMAND_TYPE_ITEM_GF_SUMMON;
+            secondaryAbilityId = abilityId;
+            if (abilityId == BATTLE_ITEM_ID_BOKO_SUMMON) {
+                g_battleSystem.itemSummonsBoko = 1;
+
+                switch (ResolveBattleBokoAttack(&abilityId)) {
+                    case BATTLE_BOKO_NOT_ACQUIRED:
+                        abilityId = BATTLE_BOKO_NOT_ACQUIRED_ABILITY_ID;
                         break;
-                    
-                    case 1:
-                        arg2 = 65529;
+
+                    case BATTLE_BOKO_AWAY:
+                        abilityId = BATTLE_BOKO_AWAY_ABILITY_ID;
                         break;
-                    
-                    case 2:
+
+                    case BATTLE_BOKO_ATTACK_AVAILABLE:
                         break;
                 }
             } 
-            
+
             else {
-                if (arg2 == 31) {
-                    g_gameState.mainData.partyLockFlag |= 4;
+                if (abilityId == BATTLE_ITEM_ID_PHOENIX_PINION) {
+                    g_gameState.mainData.partyLockFlag |= BATTLE_PARTY_FLAG_PHOENIX_ENABLED;
                 }
-                
-                D_800ED148.unk1321 = 0;
-                arg2 = g_kernel.battleItems[arg2].animation;
+
+                g_battleSystem.itemSummonsBoko = 0;
+                abilityId = g_kernel.battleItems[abilityId].animation;
             }
         }
-        
-        if (arg1 < 39) {
-            arg6 = D_800E3CBC[arg1];
+
+        if (commandId <= BATTLE_COMMAND_MINIMOG) {
+            animationSequenceId = g_battleCommandAnimationSequenceIds[commandId];
         } 
-        
+
         else {
-            switch (arg1) {                             
+            switch (commandId) {                             
                 default:                                    
                     break;
-                    
-                case 236:                                  
-                case 240:                                  
-                case 245:                                  
-                    arg6 = 0;
+
+                case BATTLE_COMMAND_TYPE_INTERNAL_ENEMY_ATTACK:
+                case BATTLE_COMMAND_TYPE_ANGELO:
+                case BATTLE_COMMAND_TYPE_NON_JUNCTIONABLE_GF_ATTACK:
+                    animationSequenceId = 0;
                     break;
-                    
-                case 244:                                  
-                case 254:                                  
-                    arg6 = 14;
+
+                case BATTLE_COMMAND_TYPE_ITEM_GF_SUMMON:
+                case BATTLE_COMMAND_TYPE_GF_SUMMON:                                  
+                    animationSequenceId = 14;
                     break;
-                    
-                case 247:                                  
-                    arg6 = 11;
+
+                case BATTLE_COMMAND_TYPE_REFLECTED_MAGIC:
+                    animationSequenceId = 11;
                     break;
-                    
-                case 239:                                  
-                    arg6 = 28;
+
+                case BATTLE_COMMAND_TYPE_DUEL_FINISHER:
+                    animationSequenceId = 28;
                     break;
             }
         }
     }
-    
-    D_800ED148.unk12F4 = 0;
-    D_800ED148.unk12F5 = 0;
-    
-    switch (arg1) {                                
-        case 29:                                     
-            var_s2 = getBattleCommandName(arg1);
-            func_800A4FC4(func_800A4EA0(arg5, 0), &sp2A);
-            if (func_8009ED2C(sp2A) == 0) {
-                func_800A42DC(50, &arg1, &arg6, &sp2E, &arg2);
+
+    g_battleSystem.actionFailed = 0;
+    g_battleSystem.suppressHitAiTrigger = 0;
+
+    switch (commandId) {                                
+        case BATTLE_COMMAND_CARD:
+            actionName = getBattleCommandName(commandId);
+            WriteBattleMaskBitIndices(FilterOrReplaceBattleTargetMask(targetMask, 0), &actionByte.targetSlotIndex);
+            if (PrepareBattleCardCommand(actionByte.targetSlotIndex) == 0) {
+                SetBattleActionFailureWithMessage(50, &commandId, &animationSequenceId, &effectId, &abilityId);
             }
-            
+
             else {
-                arg2 = g_kernel.battleCommands[arg1].abilityDataId;
-                var_s3 = g_kernel.commandAbilityData[arg2].hitCount;
-                sp2E = g_kernel.commandAbilityData[arg2].animation;
+                abilityId = g_kernel.battleCommands[commandId].abilityDataId;
+                hitCount = g_kernel.commandAbilityData[abilityId].hitCount;
+                effectId = g_kernel.commandAbilityData[abilityId].animation;
                 break;
             }
-            
+
             break;
-            
-        case 6:                                      
-            if ((func_800A3094(arg4, arg2) != 0) && !(D_800ED148.entities[arg4].status & 1) && ((D_800ED148.entities[arg0].status & 0x10) == 0)) {
-                switch (arg3) {
-                case 9:
-                    if (func_8009F718(arg0, arg4, arg2) != 0) {
-                        func_800A779C(arg2);
-                        arg6 = D_800E3CC5;
-                        var_s3 = g_kernel.magic[arg2].hitCount;
-                        sp2E = g_kernel.magic[arg2].animation;
-                        var_s2 = func_800B02AC(func_800B0248(getBattleCommandName(9), *getMenuString(0xB), getMagicNamePtr(arg2)));
-                        D_800ED148.header.unk8 = g_kernel.magic[arg2].gfCompatibility;
+
+        case BATTLE_COMMAND_DRAW:
+            if ((IsBattleEnemyDrawOption(commandParameter, abilityId) != 0) && !(g_battleSystem.entities[commandParameter].status & STATUS_KO) && ((g_battleSystem.entities[actorSlotIndex].status & STATUS_SILENCE) == 0)) {
+                switch (secondaryAbilityId) {
+                case BATTLE_COMMAND_CAST:
+                    if (RollBattleDrawQuantity(actorSlotIndex, commandParameter, abilityId) != 0) {
+                        MarkBattleMagicKnown(abilityId);
+                        animationSequenceId = g_battleCommandAnimationSequenceIds[BATTLE_COMMAND_CAST];
+                        hitCount = g_kernel.magic[abilityId].hitCount;
+                        effectId = g_kernel.magic[abilityId].animation;
+                        actionName = CopyBattleMessageToRingBuffer(ComposeBattleMessageText(getBattleCommandName(BATTLE_COMMAND_CAST), *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS), getMagicNamePtr(abilityId)));
+                        g_battleSystem.header.gfCompatibilityModifiers = g_kernel.magic[abilityId].gfCompatibility;
                     } 
-                    
+
                     else {
-                        var_s2 = getBattleCommandName(arg1);
-                        func_800A42DC(5, &arg1, &arg6, &sp2E, &arg2);
+                        actionName = getBattleCommandName(commandId);
+                        SetBattleActionFailureWithMessage(5, &commandId, &animationSequenceId, &effectId, &abilityId);
                     }
-                    
+
                     break;
-                    
-                case 10:                                
-                    if (arg2 < 64) {
-                        sp2A = func_8009F718(arg0, arg4, arg2);
-                        if (sp2A != 0) {
-                            for (i = 0; i < sp2A; i++) {
-                                if (func_800AF358(arg0, arg2, 0) != 0) {
+
+                case BATTLE_COMMAND_STOCK:
+                    if (abilityId < BATTLE_GF_ID_BASE) {
+                        actionByte.drawQuantity = RollBattleDrawQuantity(actorSlotIndex, commandParameter, abilityId);
+                        if (actionByte.drawQuantity != 0) {
+                            for (stockedSpellCount = 0; stockedSpellCount < actionByte.drawQuantity; stockedSpellCount++) {
+                                if (AdjustBattleMagicStock(actorSlotIndex, abilityId, BATTLE_MAGIC_STOCK_INCREASE) != 0) {
                                     break;
                                 }
                             }
-                            
-                            arg6 = D_800E3CBC[arg3];
-                            sp2E = 15;
-                            var_s2 = getBattleCommandName(arg1);
-                            
-                            if (i == 1) {
-                                func_800A4320(
-                                    func_800B02AC(
-                                        func_800B0248(
-                                            func_800B0248(
-                                                func_800B0248(
-                                                    getMenuString(9),
-                                                    *getMenuString(0xB),
-                                                    func_800B04A0(1, sp20)
+
+                            animationSequenceId = g_battleCommandAnimationSequenceIds[secondaryAbilityId];
+                            effectId = BATTLE_DRAW_STOCK_EFFECT_ID;
+                            actionName = getBattleCommandName(commandId);
+
+                            if (stockedSpellCount == 1) {
+                                SetPendingBattleActionMessage(
+                                    CopyBattleMessageToRingBuffer(
+                                        ComposeBattleMessageText(
+                                            ComposeBattleMessageText(
+                                                ComposeBattleMessageText(
+                                                    getMenuString(BATTLE_MENU_TEXT_OBTAINED_PREFIX),
+                                                    *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS),
+                                                    FormatBattleMessageNumber(1, drawQuantityText)
                                                 ),
-                                                *getMenuString(0xB),
-                                                getMagicNamePtr(arg2)
+                                                *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS),
+                                                getMagicNamePtr(abilityId)
                                             ),
-                                            7,
-                                            getMenuString(0x76)
+                                            BATTLE_TEXT_NO_SEPARATOR,
+                                            getMenuString(BATTLE_MENU_TEXT_MAGIC_SINGULAR_SUFFIX)
                                         )
                                     )
                                 );
                             } 
-                            
+
                             else {
-                                func_800A4320(
-                                    func_800B02AC(
-                                        func_800B0248(
-                                            func_800B0248(
-                                                func_800B0248(
-                                                    getMenuString(9),
-                                                    *getMenuString(0xB),
-                                                    func_800B04A0(i, sp20)
+                                SetPendingBattleActionMessage(
+                                    CopyBattleMessageToRingBuffer(
+                                        ComposeBattleMessageText(
+                                            ComposeBattleMessageText(
+                                                ComposeBattleMessageText(
+                                                    getMenuString(BATTLE_MENU_TEXT_OBTAINED_PREFIX),
+                                                    *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS),
+                                                    FormatBattleMessageNumber(stockedSpellCount, drawQuantityText)
                                                 ),
-                                                *getMenuString(0xB),
-                                                getMagicNamePtr(arg2)
+                                                *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS),
+                                                getMagicNamePtr(abilityId)
                                             ),
-                                            7,
-                                            getMenuString(8)
+                                            BATTLE_TEXT_NO_SEPARATOR,
+                                            getMenuString(BATTLE_MENU_TEXT_MAGIC_PLURAL_SUFFIX)
                                         )
                                     )
                                 );
                             }
-                            
+
                             break;
                         }
-                        
-                        var_s2 = getBattleCommandName(arg1);
-                        func_800A42DC(5, &arg1, &arg6, &sp2E, &arg2);
+
+                        actionName = getBattleCommandName(commandId);
+                        SetBattleActionFailureWithMessage(5, &commandId, &animationSequenceId, &effectId, &abilityId);
                         break;
                     }
-                    sp2A = arg2 - 64;
-                    if (!(g_gameState.gfs[sp2A].exists & 1)) {
-                        setGfExists(sp2A);
-                        g_battleConfig.obtainedGf[D_800ED148.unk1317++] = sp2A;
-                        D_800ED148.unk1318 = 1;
-                        sp2E = 15;
-                        arg6 = D_800E3CC6;
-                        var_s2 = getBattleCommandName(arg1);
-                        func_800A4320(
-                            func_800B02AC(
-                                func_800B0248(
-                                    func_800B0248(
+                    actionByte.obtainedGfIndex = abilityId - BATTLE_GF_ID_BASE;
+                    if (!(g_gameState.gfs[actionByte.obtainedGfIndex].exists & GF_EXISTS)) {
+                        setGfExists(actionByte.obtainedGfIndex);
+                        g_battleConfig.obtainedGf[g_battleSystem.obtainedGfCount++] = actionByte.obtainedGfIndex;
+                        g_battleSystem.drawMarkerRefreshPending = 1;
+                        effectId = BATTLE_DRAW_STOCK_EFFECT_ID;
+                        animationSequenceId = g_battleCommandAnimationSequenceIds[BATTLE_COMMAND_STOCK];
+                        actionName = getBattleCommandName(commandId);
+                        SetPendingBattleActionMessage(
+                            CopyBattleMessageToRingBuffer(
+                                ComposeBattleMessageText(
+                                    ComposeBattleMessageText(
                                         getMenuString(0x33),
-                                        *getMenuString(0xB),
-                                        getMagicNamePtr(arg2)
+                                        *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS),
+                                        getMagicNamePtr(abilityId)
                                     ),
-                                    7,
-                                    getMenuString(0x76)
+                                    BATTLE_TEXT_NO_SEPARATOR,
+                                    getMenuString(BATTLE_MENU_TEXT_MAGIC_SINGULAR_SUFFIX)
                                 )
                             )
                         );
                     } 
-                    
+
                     else {
-                        var_s2 = getBattleCommandName(arg1);
-                        func_800A42DC(5, &arg1, &arg6, &sp2E, &arg2);
+                        actionName = getBattleCommandName(commandId);
+                        SetBattleActionFailureWithMessage(5, &commandId, &animationSequenceId, &effectId, &abilityId);
                     }
-                    
+
                     break;
-                    
+
                 default:
-                    var_s2 = getBattleCommandName(arg1);
-                    func_800A42DC(5, &arg1, &arg6, &sp2E, &arg2);
+                    actionName = getBattleCommandName(commandId);
+                    SetBattleActionFailureWithMessage(5, &commandId, &animationSequenceId, &effectId, &abilityId);
                     break;
                 }
             }
-            
+
             else {
-                var_s2 = getBattleCommandName(arg1);
-                func_800A42DC(5, &arg1, &arg6, &sp2E, &arg2);
+                actionName = getBattleCommandName(commandId);
+                SetBattleActionFailureWithMessage(5, &commandId, &animationSequenceId, &effectId, &abilityId);
             }
             break;
-            
-        case 246:                                     
-            var_s2 = 0;
-            arg6 = 0;
-            sp2E = 9;
+
+        case BATTLE_COMMAND_TYPE_FORCED_KO:
+            actionName = 0;
+            animationSequenceId = 0;
+            effectId = 9;
             break;
-            
-        case 247:                                     
-            var_s2 = 0;
-            func_800A779C(arg2);
-            var_s3 = g_kernel.magic[arg2].hitCount;
-            sp2E = g_kernel.magic[arg2].animation;
+
+        case BATTLE_COMMAND_TYPE_REFLECTED_MAGIC:
+            actionName = 0;
+            MarkBattleMagicKnown(abilityId);
+            hitCount = g_kernel.magic[abilityId].hitCount;
+            effectId = g_kernel.magic[abilityId].animation;
             break;
-            
-        case 2:                                      
-            var_s2 = getMagicNamePtr(arg2);
-            if (func_800A2EF8(arg0, arg2) != 0) {
-                if (D_800ED148.entities[arg0].status & 0x10) {
-                    func_800A42DC(100, &arg1, &arg6, &sp2E, &arg2);
+
+        case BATTLE_COMMAND_MAGIC:
+            actionName = getMagicNamePtr(abilityId);
+            if (HasBattleMagicForCast(actorSlotIndex, abilityId) != 0) {
+                if (g_battleSystem.entities[actorSlotIndex].status & STATUS_SILENCE) {
+                    SetBattleActionFailureWithMessage(100, &commandId, &animationSequenceId, &effectId, &abilityId);
                     break;
                 }
-                
-                func_800A779C(arg2);
-                var_s3 = g_kernel.magic[arg2].hitCount;
-                sp2E = g_kernel.magic[arg2].animation;
-                D_800ED148.header.unk8 = g_kernel.magic[arg2].gfCompatibility;
-                D_800ED148.unk132A = arg2;
+
+                MarkBattleMagicKnown(abilityId);
+                hitCount = g_kernel.magic[abilityId].hitCount;
+                effectId = g_kernel.magic[abilityId].animation;
+                g_battleSystem.header.gfCompatibilityModifiers = g_kernel.magic[abilityId].gfCompatibility;
+                g_battleSystem.activeMagicId = abilityId;
             }
-            
+
             else {
-                func_800A42B4(&arg1, &arg6, &sp2E, &arg2);
+                SetBattleActionFailure(&commandId, &animationSequenceId, &effectId, &abilityId);
             }
             break;
-            
-        case 3:                                      
-            var_s2 = 0;
-            if (!(D_800ED148.entities[arg0].status & 0x10)) {
-                func_800A4618(
-                    ((g_gameState.chars[g_gameState.mainData.party.partyMembers[arg0]].gfCompatibility[arg2 - 64] * (g_gameState.config.battleSpeed + 1)) / 35),
-                    arg0,
-                    254,
-                    arg2,
-                    arg5
+
+        case BATTLE_COMMAND_GF:
+            actionName = 0;
+            if (!(g_battleSystem.entities[actorSlotIndex].status & STATUS_SILENCE)) {
+                StartBattleGfSummonCountdown(
+                    ((g_gameState.chars[g_gameState.mainData.party.partyMembers[actorSlotIndex]].gfCompatibility[abilityId - BATTLE_GF_ID_BASE] * (g_gameState.config.battleSpeed + 1)) / 35),
+                    actorSlotIndex,
+                    BATTLE_COMMAND_TYPE_GF_SUMMON,
+                    abilityId,
+                    targetMask
                 );
                 return 1;
             }
-            
-            func_800A42B4(&arg1, &arg6, &sp2E, &arg2);
+
+            SetBattleActionFailure(&commandId, &animationSequenceId, &effectId, &abilityId);
             break;
-            
-        case 254:
-            var_s2 = 0;
-            if (D_800ED148.entities[arg0].status & 0x10) {
-                func_800A42B4(&arg1, &arg6, &sp2E, &arg2);
+
+        case BATTLE_COMMAND_TYPE_GF_SUMMON:
+            actionName = 0;
+            if (g_battleSystem.entities[actorSlotIndex].status & STATUS_SILENCE) {
+                SetBattleActionFailure(&commandId, &animationSequenceId, &effectId, &abilityId);
                 break;
             }
-            
-            if (g_battleChars.gfs[arg2 - 64].flags & 1) {
-                D_800ED148.unk12F7 = 1;
+
+            if (g_battleChars.gfs[abilityId - BATTLE_GF_ID_BASE].flags & GF_STATS_BOOST) {
+                g_battleSystem.gfBoostEnabled = 1;
             }
-    
+
             else {
-                D_800ED148.unk12F7 = 0;
+                g_battleSystem.gfBoostEnabled = 0;
             }
-            
-            D_800EEBC8 = 0;
-            D_800ED148.unk1300 = 1;
-            var_s3 = g_kernel.junctionableGfs[arg2 - 64].hitCount;
-            sp2E = g_kernel.junctionableGfs[arg2 - 64].animation;
-            var_s2 = func_800AFF70(arg2);
-            D_800ED148.unk131E = 0;
-            D_800ED148.header.unk8 = g_kernel.junctionableGfs[arg2 - 64].gfCompatibility;
+
+            g_battleGfDamagePercent = 0;
+            g_battleSystem.deferKoProcessing = 1;
+            hitCount = g_kernel.junctionableGfs[abilityId - BATTLE_GF_ID_BASE].hitCount;
+            effectId = g_kernel.junctionableGfs[abilityId - BATTLE_GF_ID_BASE].animation;
+            actionName = GetBattleJunctionableGfAttackName(abilityId);
+            g_battleSystem.gfSummonDamageEnabled = 0;
+            g_battleSystem.header.gfCompatibilityModifiers = g_kernel.junctionableGfs[abilityId - BATTLE_GF_ID_BASE].gfCompatibility;
             break;
-            
-        case 244:                                     
-            var_s2 = getItemName(arg3);
-            switch (arg2) {                            
-                case 65528:                                
-                    func_800A42DC(55, &arg1, &arg6, &sp2E, &arg2);
+
+        case BATTLE_COMMAND_TYPE_ITEM_GF_SUMMON:
+            actionName = getItemName(secondaryAbilityId);
+            switch (abilityId) {
+                case BATTLE_BOKO_NOT_ACQUIRED_ABILITY_ID:
+                    SetBattleActionFailureWithMessage(BATTLE_BOKO_NOT_ACQUIRED_MESSAGE, &commandId, &animationSequenceId, &effectId, &abilityId);
                     break;
-                    
-                case 65529:                                
-                    func_800A42B4(&arg1, &arg6, &sp2E, &arg2);
-                    func_800A4320(func_800B02AC(func_800B0248(getBokoName(), *getMenuString(0xB), getMenuString(0x38))));
+
+                case BATTLE_BOKO_AWAY_ABILITY_ID:
+                    SetBattleActionFailure(&commandId, &animationSequenceId, &effectId, &abilityId);
+                    SetPendingBattleActionMessage(CopyBattleMessageToRingBuffer(ComposeBattleMessageText(getBokoName(), *getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS), getMenuString(BATTLE_BOKO_AWAY_MESSAGE))));
                     break;
-                    
+
                 default:
-                    var_s3 = g_kernel.nonJunctionableGfAttacks[arg2].hitCount;
-                    sp2E = g_kernel.nonJunctionableGfAttacks[arg2].animation;
-                    var_s2 = func_800AFF30(arg2);
+                    hitCount = g_kernel.nonJunctionableGfAttacks[abilityId].hitCount;
+                    effectId = g_kernel.nonJunctionableGfAttacks[abilityId].animation;
+                    actionName = GetBattleNonJunctionableGfAttackName(abilityId);
                     break;
             }
             break;
-            
-        case 240:
-        case 245:
-            var_s3 = g_kernel.nonJunctionableGfAttacks[arg2].hitCount;
-            sp2E = g_kernel.nonJunctionableGfAttacks[arg2].animation;
-            var_s2 = func_800AFF30(arg2);
+
+        case BATTLE_COMMAND_TYPE_ANGELO:
+        case BATTLE_COMMAND_TYPE_NON_JUNCTIONABLE_GF_ATTACK:
+            hitCount = g_kernel.nonJunctionableGfAttacks[abilityId].hitCount;
+            effectId = g_kernel.nonJunctionableGfAttacks[abilityId].animation;
+            actionName = GetBattleNonJunctionableGfAttackName(abilityId);
             break;
-            
-        case 4:                                      
-        case 13:                                      
-            var_s3 = g_kernel.battleItems[arg2].hitCount;
-            sp2E = g_kernel.battleItems[arg2].animation;
-            var_s2 = getItemName(arg2);
+
+        case BATTLE_COMMAND_ITEM:
+        case BATTLE_COMMAND_DOUBLE_ITEM:
+            hitCount = g_kernel.battleItems[abilityId].hitCount;
+            effectId = g_kernel.battleItems[abilityId].animation;
+            actionName = getItemName(abilityId);
             break;
-            
-        case 250:                                     
-            var_s3 = g_kernel.renzokukenFinishers[arg3].hitCount;
-            sp2E = g_kernel.renzokukenFinishers[arg3].animation;
-            var_s2 = getRenzokukenFinisherName(arg3);
+
+        case BATTLE_COMMAND_TYPE_RENZOKUKEN_FINISHER_SEQUENCE:
+            hitCount = g_kernel.renzokukenFinishers[secondaryAbilityId].hitCount;
+            effectId = g_kernel.renzokukenFinishers[secondaryAbilityId].animation;
+            actionName = getRenzokukenFinisherName(secondaryAbilityId);
             break;
-            
-        case 16:                                     
-            var_s2 = getMagicNamePtr(arg2);
-            var_s3 = g_kernel.magic[arg2].hitCount;
-            sp2E = g_kernel.magic[arg2].animation;
-            if (arg2 >= 51) {
-                g_gameState.mainData.limitBreaks.selphieLimits |= 1 << (arg2 - 51);
+
+        case BATTLE_COMMAND_SLOT:
+            actionName = getMagicNamePtr(abilityId);
+            hitCount = g_kernel.magic[abilityId].hitCount;
+            effectId = g_kernel.magic[abilityId].animation;
+            if (abilityId >= MAGIC_FULL_CURE) {
+                g_gameState.mainData.limitBreaks.selphieLimits |= 1 << (abilityId - MAGIC_FULL_CURE);
             }
             break;
-            
-        case 14:                                      
-            D_800ED148.unk1325 = 1;
-            D_800EEBD0 = func_800A9240(arg2);
-            D_800ED148.unk1324 = arg2 - 101;
-            var_s2 = getShotName(D_800ED148.unk1324);
+
+        case BATTLE_COMMAND_SHOT:
+            g_battleSystem.shotActionCount = 1;
+            g_battleShotAmmoCount = GetBattleInventoryItemCount(abilityId);
+            g_battleSystem.shotAmmoIndex = abilityId - IRVINE_SHOT_FIRST_AMMO_ITEM_ID;
+            actionName = getShotName(g_battleSystem.shotAmmoIndex);
             goto dummy;
             break;
-            
-        case 237:                                     
-            var_s2 = 0;
-            g_gameState.mainData.limitBreaks.irvineLimits |= 1 << D_800ED148.unk1324;
-            D_800ED148.unk1325++;
+
+        case BATTLE_COMMAND_TYPE_SHOT_FIRE:                                     
+            actionName = 0;
+            g_gameState.mainData.limitBreaks.irvineLimits |= 1 << g_battleSystem.shotAmmoIndex;
+            g_battleSystem.shotActionCount++;
             goto dummy;
             break;
-        case 238:                                     
-            D_800ED148.unk1325 = 0;
-            var_s2 = 0;
+        case BATTLE_COMMAND_TYPE_SHOT_FINISH:                                     
+            g_battleSystem.shotActionCount = 0;
+            actionName = 0;
             dummy:
-            var_s3 = g_kernel.shot[D_800ED148.unk1324].hitCount;
-            sp2E = g_kernel.shot[D_800ED148.unk1324].animation;
+            hitCount = g_kernel.shot[g_battleSystem.shotAmmoIndex].hitCount;
+            effectId = g_kernel.shot[g_battleSystem.shotAmmoIndex].animation;
             break;
-            
-        case 19:                                     
-            var_s3 = g_kernel.rinoaLimitBreaks2[arg3].hitCount;
-            sp2E = g_kernel.rinoaLimitBreaks2[arg3].animation;
-            var_s2 = getRinoaLimitBreak2Name(arg3);
+
+        case BATTLE_COMMAND_COMBINE:
+            hitCount = g_kernel.rinoaLimitBreaks2[secondaryAbilityId].hitCount;
+            effectId = g_kernel.rinoaLimitBreaks2[secondaryAbilityId].animation;
+            actionName = getRinoaLimitBreak2Name(secondaryAbilityId);
             break;
-            
-        case 17 ... 18:                                   
-        case 20 ... 22:                                
-            var_s3 = g_kernel.tempLimitBreaks[arg2].hitCount;
-            sp2E = g_kernel.tempLimitBreaks[arg2].animation;
-            var_s2 = getTempLimitBreakName(arg2);
+
+        case BATTLE_COMMAND_FIRE_CROSS:
+        case BATTLE_COMMAND_SORCERY:
+        case BATTLE_COMMAND_DESPERADO:
+        case BATTLE_COMMAND_BLOOD_PAIN:
+        case BATTLE_COMMAND_MASSIVE_ANCHOR:
+            hitCount = g_kernel.tempLimitBreaks[abilityId].hitCount;
+            effectId = g_kernel.tempLimitBreaks[abilityId].animation;
+            actionName = getTempLimitBreakName(abilityId);
             break;
-            
-        case 15:                                      
-            var_s3 = g_kernel.blueMagic[arg2].hitCount;
-            sp2E = g_kernel.blueMagic[arg2].animation;
-            var_s2 = getBlueMagicName(arg2);
+
+        case BATTLE_COMMAND_BLUE_MAGIC:
+            hitCount = g_kernel.blueMagic[abilityId].hitCount;
+            effectId = g_kernel.blueMagic[abilityId].animation;
+            actionName = getBlueMagicName(abilityId);
             break;
-            
-        case 5:                                      
-            arg5 = func_800A4EA0(arg5, 0);
-            func_800A4FC4(arg5, &sp2A);
-            sp2E = func_800A2E48(*D_800ED148.entities[sp2A].entityData, arg0);
-            var_s2 = getBattleCommandName(arg1);
-            if (func_800A2310(arg0) == 0) {
-                D_800ED148.unk1303 = 0;
-                arg2 = 65533;
+
+        case BATTLE_COMMAND_RENZOKUKEN:
+            targetMask = FilterOrReplaceBattleTargetMask(targetMask, 0);
+            WriteBattleMaskBitIndices(targetMask, &actionByte.targetSlotIndex);
+            effectId = RollBattleRenzokukenEffectId(*g_battleSystem.entities[actionByte.targetSlotIndex].entityData, actorSlotIndex);
+            actionName = getBattleCommandName(commandId);
+            if (RollBattleRenzokukenFinisherChance(actorSlotIndex) == 0) {
+                g_battleSystem.renzokukenDeferKoForFinisher = 0;
+                abilityId = BATTLE_RENZOKUKEN_WITHOUT_FINISHER;
             } 
-            
+
             else {
-                D_800ED148.unk1303 = 1;
-                D_800ED148.unk1304 = 1;
-                arg2 = 65534;
-                temp_v0_5 = func_800A2EB8(func_8009B7BC(4), g_kernel.weapons[g_battleChars.chars[arg0].weaponId].renzokukenFinishers);
-                func_800A3054(arg0, 250, 65535, temp_v0_5, func_8009BAC4(temp_v0_5, arg5));
+                g_battleSystem.renzokukenDeferKoForFinisher = 1;
+                g_battleSystem.renzokukenFinisherPending = 1;
+                abilityId = BATTLE_RENZOKUKEN_WITH_FINISHER;
+                finisherId = SelectAvailableBattleLimitBreakIndex(GetBattleRandomInclusive(4), g_kernel.weapons[g_battleChars.chars[actorSlotIndex].weaponId].renzokukenFinishers);
+                SetBattleQueuedFollowUpAction(actorSlotIndex, BATTLE_COMMAND_TYPE_RENZOKUKEN_FINISHER_SEQUENCE, BATTLE_RENZOKUKEN_FINISHER_ABILITY_ID, finisherId, ResolveBattleRenzokukenFinisherTargetMask(finisherId, targetMask));
             }
             break;
-            
-        case 11:                                      
-            D_800ED148.unk131A = func_800A2E04(arg0);
-            var_s2 = 0;
-            D_800ED148.unk131B = g_kernel.duelParams[D_800ED148.unk131A].startMove;
-            arg2 = 65531;
-            sp2E = g_kernel.duel[D_800ED148.unk131B].animation;
-            func_800A3054(arg0, 241, D_800ED148.unk131B, 0, arg5);
-            D_800ED148.unk12E2 = arg5;
-            D_800ED148.unk131C = 0;
+
+        case BATTLE_COMMAND_DUEL:
+            g_battleSystem.duelSequenceIndex = GetDuelStartSequenceIndex(actorSlotIndex);
+            actionName = 0;
+            g_battleSystem.duelMoveId = g_kernel.duelParams[g_battleSystem.duelSequenceIndex].startMove;
+            abilityId = BATTLE_DUEL_START_SEQUENCE;
+            effectId = g_kernel.duel[g_battleSystem.duelMoveId].animation;
+            SetBattleQueuedFollowUpAction(actorSlotIndex, BATTLE_COMMAND_TYPE_DUEL_SEQUENCE, g_battleSystem.duelMoveId, 0, targetMask);
+            g_battleSystem.duelTargetMask = targetMask;
+            g_battleSystem.duelMoveCount = 0;
             break;
-            
-        case 241:                                     
-            if (D_800ED148.unk131C == 0) {
-                D_800ED148.unk12EF = 254;
-                func_8009AF14(&func_800A2FC8);
-            } 
-            
-            else if ((arg2 != 65530) && (arg2 != 65532)) {
-                func_8009AF14(&func_800A302C);
+
+        case BATTLE_COMMAND_TYPE_DUEL_SEQUENCE:
+            if (g_battleSystem.duelMoveCount == 0) {
+                g_battleSystem.pendingDuelSequenceIndex = BATTLE_DUEL_INPUT_WAITING;
+                QueueBattleActionCallback(&StartDuelForCurrentActor);
+            } else if ((abilityId != BATTLE_DUEL_PREPARE_FINISHER) && (abilityId != BATTLE_DUEL_END_SEQUENCE)) {
+                QueueBattleActionCallback(&RefreshCurrentDuelMoveChoices);
             }
-            
-            switch (arg2) {
-                case 65532:
-                    sp2E = 0;
-                    var_s2 = 0;
+
+            switch (abilityId) {
+                case BATTLE_DUEL_END_SEQUENCE:
+                    effectId = 0;
+                    actionName = 0;
                     break;
-                
-                case 65530:
-                    sp2E = arg3;
-                    var_s2 = 0;
+
+                case BATTLE_DUEL_PREPARE_FINISHER:
+                    effectId = secondaryAbilityId;
+                    actionName = 0;
                     break;
-                
+
                 default:
-                    var_s3 = g_kernel.duel[arg2].hitCount;
-                    sp2E = g_kernel.duel[arg2].animation;
-                    var_s2 = getDuelName(arg2);
-                    D_800ED148.unk131C++;
+                    hitCount = g_kernel.duel[abilityId].hitCount;
+                    effectId = g_kernel.duel[abilityId].animation;
+                    actionName = getDuelName(abilityId);
+                    g_battleSystem.duelMoveCount++;
                     break;
             }
             break;
-            
-        case 239:                                     
-            var_s3 = g_kernel.duel[arg2].hitCount;
-            sp2E = g_kernel.duel[arg2].animation;
-            var_s2 = getDuelName(arg2);
+
+        case BATTLE_COMMAND_TYPE_DUEL_FINISHER:
+            hitCount = g_kernel.duel[abilityId].hitCount;
+            effectId = g_kernel.duel[abilityId].animation;
+            actionName = getDuelName(abilityId);
             break;
-            
-        case 8:                                      
-        case 236:                                     
-            if (g_kernel.enemyAttacks[arg2].hitCount & ENEMY_ATTACK_SHOW_NAME) {
-                var_s2 = func_800AFFB4(arg2);
+
+        case BATTLE_COMMAND_ENEMY_ATTACK:
+        case BATTLE_COMMAND_TYPE_INTERNAL_ENEMY_ATTACK:
+            if (g_kernel.enemyAttacks[abilityId].hitCount & ENEMY_ATTACK_SHOW_NAME) {
+                actionName = GetBattleEnemyAttackName(abilityId);
             } 
-            
+
             else {
-                var_s2 = 0;
+                actionName = 0;
             }
-            
-            var_s3 = g_kernel.enemyAttacks[arg2].hitCount & ENEMY_ATTACK_HIT_COUNT;
-            sp2E = g_kernel.enemyAttacks[arg2].animation;
-            sp30 = g_kernel.enemyAttacks[arg2].camera;
+
+            hitCount = g_kernel.enemyAttacks[abilityId].hitCount & ENEMY_ATTACK_HIT_COUNT;
+            effectId = g_kernel.enemyAttacks[abilityId].animation;
+            cameraAnimationSelection = g_kernel.enemyAttacks[abilityId].camera;
             break;
-            
-        case 38:                                     
-            var_s2 = getBattleCommandName(arg1);
-            switch (func_800A2D24()) {                    
-                case 0:                                     
-                    func_800A42DC(72, &arg1, &arg6, &sp2E, &arg2);
+
+        case BATTLE_COMMAND_MINIMOG:
+            actionName = getBattleCommandName(commandId);
+            switch (PrepareBattleMiniMogDance()) {
+                case BATTLE_MINIMOG_UNAVAILABLE:
+                    SetBattleActionFailureWithMessage(BATTLE_MINIMOG_UNAVAILABLE_MESSAGE, &commandId, &animationSequenceId, &effectId, &abilityId);
                     break;
-                    
-                case 1:                                     
-                    func_800A42DC(53, &arg1, &arg6, &sp2E, &arg2);
+
+                case BATTLE_MINIMOG_INSUFFICIENT_GIL:
+                    SetBattleActionFailureWithMessage(BATTLE_MINIMOG_INSUFFICIENT_GIL_MESSAGE, &commandId, &animationSequenceId, &effectId, &abilityId);
                     break;
-                    
-                case 2:                                     
-                    var_s3 = g_kernel.nonJunctionableGfAttacks[GF_ATTACK_MOOGLE_DANCE].hitCount;
-                    arg2 = GF_ATTACK_MOOGLE_DANCE;
-                    sp2E = g_kernel.nonJunctionableGfAttacks[GF_ATTACK_MOOGLE_DANCE].animation;
-                    var_s2 = func_800AFF30(GF_ATTACK_MOOGLE_DANCE);
-                    D_800ED148.unk1322 = 0;
+
+                case BATTLE_MINIMOG_READY:
+                    hitCount = g_kernel.nonJunctionableGfAttacks[GF_ATTACK_MOOGLE_DANCE].hitCount;
+                    abilityId = GF_ATTACK_MOOGLE_DANCE;
+                    effectId = g_kernel.nonJunctionableGfAttacks[GF_ATTACK_MOOGLE_DANCE].animation;
+                    actionName = GetBattleNonJunctionableGfAttackName(GF_ATTACK_MOOGLE_DANCE);
+                    g_battleSystem.moogleDanceMessageQueued = 0;
                     break;
             }
             break;
-        
-        case 7:                                      
-            var_s2 = getBattleCommandName(arg1);
-            D_800ED148.unk1326 = 0;
-            func_800A4FC4(func_800A4EA0(arg5, 0), &sp2A);
-            
-            if (!(D_800ED148.entities[sp2A].status & 4)) {
-                if (func_8009EF64(sp2A) != 0) {
-                    arg2 = g_kernel.battleCommands[arg1].abilityDataId;
-                    var_s3 = g_kernel.commandAbilityData[arg2].hitCount;
-                    sp2E = g_kernel.commandAbilityData[arg2].animation;
+
+        case BATTLE_COMMAND_DEVOUR:
+            actionName = getBattleCommandName(commandId);
+            g_battleSystem.devourEffectPending = 0;
+            WriteBattleMaskBitIndices(FilterOrReplaceBattleTargetMask(targetMask, 0), &actionByte.targetSlotIndex);
+
+            if (!(g_battleSystem.entities[actionByte.targetSlotIndex].status & STATUS_PETRIFY)) {
+                if (TrySelectBattleDevourEntry(actionByte.targetSlotIndex) != 0) {
+                    abilityId = g_kernel.battleCommands[commandId].abilityDataId;
+                    hitCount = g_kernel.commandAbilityData[abilityId].hitCount;
+                    effectId = g_kernel.commandAbilityData[abilityId].animation;
                     break;
                 }
             }
-            
-            func_800A42DC(112, &arg1, &arg6, &sp2E, &arg2);
+
+            SetBattleActionFailureWithMessage(112, &commandId, &animationSequenceId, &effectId, &abilityId);
             break;
-            
-        case 23 ... 27:                                   
-        case 30 ... 34:                                   
-            arg2 = g_kernel.battleCommands[arg1].abilityDataId;
-            var_s3 = g_kernel.commandAbilityData[arg2].hitCount;
-            sp2E = g_kernel.commandAbilityData[arg2].animation;
-            var_s2 = getBattleCommandName(arg1);
+
+        case BATTLE_COMMAND_DEFEND ... BATTLE_COMMAND_REVIVE:                                   
+        case BATTLE_COMMAND_DOOM ... BATTLE_COMMAND_LV_UP:                                   
+            abilityId = g_kernel.battleCommands[commandId].abilityDataId;
+            hitCount = g_kernel.commandAbilityData[abilityId].hitCount;
+            effectId = g_kernel.commandAbilityData[abilityId].animation;
+            actionName = getBattleCommandName(commandId);
             break;
-            
-        case 252:                                     
-            var_s2 = 0;
-            sp2E = arg4;
+
+        case BATTLE_COMMAND_TYPE_ANIMATION_ONLY:
+            actionName = 0;
+            effectId = commandParameter;
             break;
-            
-        case 28:                                     
-            var_s2 = getBattleCommandName(arg1);
-            sp2E = 0;
+
+        case BATTLE_COMMAND_DARKSIDE:
+            actionName = getBattleCommandName(commandId);
+            effectId = 0;
             break;
-            
-        case 1:
+
+        case BATTLE_COMMAND_ATTACK:
         default:                                       
-            var_s2 = 0;
-            sp2E = 0;
+            actionName = 0;
+            effectId = 0;
             break; 
     }
-    
-    D_800EE4C0.unk0 = arg0;
-    D_800EE4C0.unk3 = arg3;
-    D_800EE4C0.unk2 = arg4;
-    D_800EE4C0.unkB = var_s3;
-    D_800EE4C0.unk1 = arg1;
-    D_800EE4C0.statusCode = arg2;
-    temp_s6->unk2 = arg6;
-    temp_s6->unk1 = arg1;
-    temp_s6->unk4 = arg2;
-    temp_s6->unk3 = sp30;
-    temp_s6->unk6 = sp2E;
-    temp_s6->subEntries = &D_800ED148.Array844[D_800ED148.unk5C1];
-    temp_s6->unkC = var_s2;
-    
-    if (D_800ED148.unk130C == 0) {
-        temp_s6->unk0 = arg0;
+
+    g_battleCommandBuffer.actorSlotIndex = actorSlotIndex;
+    g_battleCommandBuffer.secondaryAbilityId = secondaryAbilityId;
+    g_battleCommandBuffer.commandParameter = commandParameter;
+    g_battleCommandBuffer.hitCount = hitCount;
+    g_battleCommandBuffer.commandId = commandId;
+    g_battleCommandBuffer.primaryAbilityId = abilityId;
+    actionEntry->animationSequenceId = animationSequenceId;
+    actionEntry->commandType = commandId;
+    actionEntry->abilityId = abilityId;
+    actionEntry->cameraAnimationSelection = cameraAnimationSelection;
+    actionEntry->effectId = effectId;
+    actionEntry->targetResults = &g_battleSystem.actionResults[g_battleSystem.actionResultIndex];
+    actionEntry->displayName = actionName;
+
+    if (g_battleSystem.processingReflectedMagic == 0) {
+        actionEntry->actorSlotIndex = actorSlotIndex;
     } 
-    
+
     else {
-        temp_s6->unk0 = D_800ED148.array12CC[D_800ED148.unk130D++].unk2;
+        actionEntry->actorSlotIndex = g_battleSystem.magicReflections[g_battleSystem.magicReflectionReadIndex++].reflectorSlotIndex;
     }
-    
+
     return 0;
 }
 
-/**
- * @brief Initialize battle state: set flag, clear params, and store constants.
- *
- * @param a Byte pointer to clear.
- * @param b Byte pointer to set to 0xA.
- * @param c Halfword pointer to clear.
- * @param d Halfword pointer to set to 9.
- */
-void func_800A42B4(s8* arg0, s8* arg1, s16* arg2, s16* arg3) {
-    D_800ED148.unk12F4 = 1;
-    *arg0 = 0;
-    *arg3 = 9;
-    *arg1 = 10;
-    *arg2 = 0;
+void SetBattleActionFailure(u8 *commandId, u8 *animationSequenceId, u16 *effectId, u16 *abilityId) {
+    g_battleSystem.actionFailed = 1;
+    *commandId = BATTLE_COMMAND_NONE;
+    *abilityId = BATTLE_FAILED_ACTION_ABILITY_ID;
+    *animationSequenceId = BATTLE_FAILED_ACTION_SEQUENCE_ID;
+    *effectId = BATTLE_EFFECT_ID_NONE;
 }
 
-/**
- * @brief Initialize battle state and call func_800A432C.
- *
- * Rearranges parameters: a1-a3+stack become a0-a3 for func_800A42B4,
- * then original a0 is passed to func_800A432C.
- *
- * @param a0 Argument for func_800A432C.
- * @param a1 Byte pointer (becomes a0 for func_800A42B4).
- * @param a2 Byte pointer (becomes a1 for func_800A42B4).
- * @param a3 Halfword pointer (becomes a2 for func_800A42B4).
- * @param a4 Halfword pointer (becomes a3 for func_800A42B4).
- */
-void func_800A42DC(s32 a0, u8 *a1, u8 *a2, u16 *a3, u16 *a4) {
-    func_800A42B4(a1, a2, a3, a4);
-    func_800A432C(a0);
+void SetBattleActionFailureWithMessage(s32 menuStringId, u8 *commandId, u8 *animationSequenceId,
+                                       u16 *effectId, u16 *abilityId) {
+    SetBattleActionFailure(commandId, animationSequenceId, effectId, abilityId);
+    SetPendingBattleActionMessageById(menuStringId);
 }
 
-/**
- * @brief Store a value to the global D_800EE424.
- *
- * @param arg0 Value to store.
- */
-void func_800A4320(u8* arg0) {
-    D_800ED148.unk12DC = arg0;
+void SetPendingBattleActionMessage(u8 *message) {
+    g_battleSystem.pendingActionMessage = message;
 }
 
-/**
- * @brief Call getMenuString and store the result to D_800EE424.
- *
- * @param a0 Argument passed to getMenuString.
- */
-void func_800A432C(s32 a0) {
-    D_800ED148.unk12DC = getMenuString(a0);
+void SetPendingBattleActionMessageById(s32 menuStringId) {
+    g_battleSystem.pendingActionMessage = getMenuString(menuStringId);
 }
 
-/**
- * @brief Grey out GF @p arg1 in a party member's GF list if their summoned GF's HP is 0.
- *
- * @param arg0 Party slot.
- * @param arg1 The GF's battle ID.
- */
-static void func_800A4350(s32 arg0, s32 arg1) {
-    BattleCharData* var_v1;
-    s32 i;
+static void DisableDefeatedBattleGfCommand(s32 partySlotIndex, s32 gfId) {
+    BattleCharData *character;
+    s32 gfArgumentIndex;
 
-    var_v1 = &g_battleChars.chars[arg0];
-    if (var_v1->summoningCurrentHp == 0) {
-        for(i = 0; i < 16; i++){
-            if (var_v1->gfArgs[i].id == arg1) {
-                var_v1->gfArgs[i].flags |= BTL_CMD_ARG_UNAVAILABLE;
+    character = &g_battleChars.chars[partySlotIndex];
+    if (character->summoningCurrentHp == 0) {
+        for (gfArgumentIndex = 0; gfArgumentIndex < GF_COUNT; gfArgumentIndex++) {
+            if (character->gfArgs[gfArgumentIndex].id == gfId) {
+                character->gfArgs[gfArgumentIndex].flags |= BATTLE_COMMAND_ARGUMENT_FLAG_UNAVAILABLE;
                 return;
             }
         }
     }
 }
 
-/**
- * @brief Check entity status bit and trigger effect if clear.
- *
- * Checks bit 0 of the halfword at entity[0x90] (stride 0xD0 from
- * D_800ED148). If the bit is clear, calls func_800AF8A4 and
- * func_8009B134(0x72, 0xF0, 0), then stores a0 as a halfword at
- * the returned address.
- *
- * @param a0 Entity index (stride 0xD0).
- */
+void CancelBattleGfSummon(s32 partySlotIndex) {
+    BattleActionQueueArguments *arguments;
 
-
-void func_800A43C0(s32 arg0) {
-    SoundCmd* cmd;
-
-    if (!(D_800ED148.entities[arg0].status & 1)) {
-        func_800AF8A4(arg0);
-        cmd = func_8009B134(114, 240, 0);
-        cmd->unk0 = arg0;
+    if (!(g_battleSystem.entities[partySlotIndex].status & STATUS_KO)) {
+        ResetBattleEntityAtbAndTurnRequests(partySlotIndex);
+        arguments = QueueBattleActionCommand(
+            BATTLE_QUEUE_COMMAND_CLEAR_ACTION_READY,
+            BATTLE_QUEUE_PRIORITY_HIGH,
+            0
+        );
+        arguments->entity.slotIndex = partySlotIndex;
     }
 }
 
-void func_800A4434(u32 arg0, s32 unused, TaskEntry* arg2, BattleCharData* arg3) {
-    func_800A4350(arg0, g_battleChars.chars[arg0].summoningGfId);
-    D_800ED148.entities[arg0].flags &= ~(1 << 31);
-    arg3->summoningCountDownInProgress &= 0xFE;
-    D_800ED148.entities[arg0].controlFlags &= ~CTRL_FLAG_400;
+void FinishBattleGfSummonCountdown(u32 partySlotIndex, s32 unusedGfAbilityId, TaskEntry *task, BattleCharData *character) {
+    DisableDefeatedBattleGfCommand(partySlotIndex, g_battleChars.chars[partySlotIndex].summoningGfId);
+    g_battleSystem.entities[partySlotIndex].flags &= ~BATTLE_STATUS_GF_SUMMONING;
+    character->summoningCountDownInProgress &= ~BATTLE_GF_SUMMON_COUNTDOWN_ACTIVE;
+    g_battleSystem.entities[partySlotIndex].controlFlags &= ~BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED;
     recalcAllGfStats();
-    arg2->done = 1;
+    task->done = 1;
 }
 
-void func_800A44FC(s32 arg0) {
-    TaskEntry* temp_s0;
-    BattleCharData* temp_s1;
+void UpdateBattleGfSummonCountdownTask(s32 taskSlotIndex) {
+    TaskEntry *task;
+    BattleCharData *character;
 
-    temp_s0 = &D_800ED148.taskData[arg0];
-    temp_s1 = &g_battleChars.chars[temp_s0->unkC];
-    g_gameState.gfs[temp_s1->summoningGfId - 64].hp = temp_s1->summoningCurrentHp;
+    task = &g_battleSystem.taskData[taskSlotIndex];
+    character = &g_battleChars.chars[task->gfSummonerSlotIndex];
+    g_gameState.gfs[character->summoningGfId - BATTLE_GF_ID_BASE].hp = character->summoningCurrentHp;
 
-    if ((D_800ED148.entities[temp_s0->unkC].controlFlags & CTRL_FLAG_400)) {
+    if (g_battleSystem.entities[task->gfSummonerSlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED) {
         return;
     }
-    
-    if (D_800ED148.entities[temp_s0->unkC].flags & 0x80000000) {
-        if (temp_s1->summoningTimeLeft != 0) {
+
+    if (g_battleSystem.entities[task->gfSummonerSlotIndex].flags & BATTLE_STATUS_GF_SUMMONING) {
+        if (character->summoningTimeLeft != 0) {
             return;
         }
-        
-        func_800A6184(temp_s0->unkC, temp_s0->unkD, temp_s0->unkE, func_8009BB3C(temp_s0->unkE));
+
+        PrepareBattleGfAction(task->gfSummonerSlotIndex, task->gfSummonCommandId, task->gfSummonAbilityId,
+                              GetBattleGfTargetMask(task->gfSummonAbilityId));
+    } else {
+        CancelBattleGfSummon(task->gfSummonerSlotIndex);
     }
-    
-    else {
-        func_800A43C0(temp_s0->unkC);
-    }
-    
-    func_800A4434(temp_s0->unkC, temp_s1->summoningGfId, temp_s0, temp_s1);
+
+    FinishBattleGfSummonCountdown(task->gfSummonerSlotIndex, character->summoningGfId, task, character);
 }
 
-void func_800A4618(s16 arg0, s32 arg1, s32 arg2, s32 arg3, s32 arg4) {
-    BattleCharData* temp_s0;
-    TaskEntry* temp_v0;
-    s32 temp_v0_2;
-    
-    temp_s0 = &g_battleChars.chars[arg1];
-    temp_v0 = &D_800ED148.taskData[func_8009B3D0(func_800A44FC)];
-    
-    temp_v0->unkC = arg1;
-    temp_v0->unkD = arg2;
-    temp_v0->unkE = arg3;
-    temp_v0->unkA = arg4;
-    temp_s0->summoningGfId = arg3;
-    temp_s0->summoningTime = arg0 * 4;
-    temp_s0->summoningTimeLeft = arg0 * 4;
-    
-    temp_v0_2 = g_gameState.gfs[arg3 - 64].hp;
-    temp_s0->summoningCurrentHp = temp_v0_2;
-    D_800ED148.entities[arg1].hpDisplay = temp_v0_2;
-    temp_s0->summoningMaxHp = g_battleChars.gfs[arg3 - 64].maxHp; 
-    D_800ED148.entities[arg1].flags |= 0x80000000;
-    temp_s0->summoningCountDownInProgress |= 1;
+void StartBattleGfSummonCountdown(s16 summonDelay, s32 partySlotIndex, s32 commandId, s32 gfAbilityId, s32 requestedTargetMask) {
+    BattleCharData *character;
+    TaskEntry *task;
+    s32 currentGfHp;
+
+    character = &g_battleChars.chars[partySlotIndex];
+    task = &g_battleSystem.taskData[AllocateBattleLogicTask(UpdateBattleGfSummonCountdownTask)];
+
+    task->gfSummonerSlotIndex = partySlotIndex;
+    task->gfSummonCommandId = commandId;
+    task->gfSummonAbilityId = gfAbilityId;
+    task->gfSummonRequestedTargetMask = requestedTargetMask;
+    character->summoningGfId = gfAbilityId;
+    character->summoningTime = summonDelay * BATTLE_GF_SUMMON_DELAY_SCALE;
+    character->summoningTimeLeft = summonDelay * BATTLE_GF_SUMMON_DELAY_SCALE;
+
+    currentGfHp = g_gameState.gfs[gfAbilityId - BATTLE_GF_ID_BASE].hp;
+    character->summoningCurrentHp = currentGfHp;
+    g_battleSystem.entities[partySlotIndex].actionTarget.hpDisplay = currentGfHp;
+    character->summoningMaxHp = g_battleChars.gfs[gfAbilityId - BATTLE_GF_ID_BASE].maxHp;
+    g_battleSystem.entities[partySlotIndex].flags |= BATTLE_STATUS_GF_SUMMONING;
+    character->summoningCountDownInProgress |= BATTLE_GF_SUMMON_COUNTDOWN_ACTIVE;
 }
 
-/**
- * @brief Call one of two processing functions based on entity count.
- *
- * If the input (masked to 16 bits) is less than 8, calls func_800A980C;
- * otherwise calls func_800A9888. Returns the lower 16 bits of the result.
- *
- * @param count Entity count (u16).
- * @return Result masked to 16 bits.
- */
-u16 func_800A475C(u16 count) {
-    if (count > 7) {
-        return func_800A9888();
-    } 
-    
-    else {
-        return func_800A980C();
+u16 SelectRandomBattleTargetOnMaskedSide(u16 sideTargetMask) {
+    if (sideTargetMask > BATTLE_PARTY_TARGET_MASK) {
+        return SelectRandomBattleEnemyTargetMask();
+    } else {
+        return SelectRandomBattlePartyTargetMask();
     }
 }
 
-s32 func_800A4798(u32 arg0, s32 arg1) { // arg0 is always 0-6
-    s32 i;
-    s32 count = 0;
-    u16 mask = 1 << arg0;
-    
-    for (i = 0; i < arg1; i++) {
-        if (mask & D_800ED148.unk12B8[i]) {
-            count++;
+s32 CountBattleHitsForTarget(u32 targetSlotIndex, s32 hitCount) {
+    s32 hitIndex;
+    s32 targetHitCount = 0;
+    u16 targetBit = 1 << targetSlotIndex;
+
+    for (hitIndex = 0; hitIndex < hitCount; hitIndex++) {
+        if (targetBit & g_battleSystem.hitTargetMasks[hitIndex]) {
+            targetHitCount++;
         }
     }
-    
-    return count;
+
+    return targetHitCount;
 }
 
-/**
- * @brief Call func_800A4798 for each of 7 entities, storing result at offset 0xD9.
- *
- * Iterates over 7 entities (stride 0xD0) in D_800ED148, calling func_800A4798
- * with the entity index and a0, storing the result byte at offset 0xD9.
- *
- * @param a0 Parameter passed through to func_800A4798.
- */
-void func_800A47E4(s32 arg0) {
-    s32 i;
-    
-    for (i = 0; i < 7; i++) {
-        D_800ED148.entities[i].unkC9 = func_800A4798(i, arg0);
+void InitializeBattleRemainingHitCounts(s32 hitCount) {
+    s32 entitySlotIndex;
+
+    for (entitySlotIndex = 0; entitySlotIndex < BATTLE_ENTITY_SLOT_COUNT; entitySlotIndex++) {
+        g_battleSystem.entities[entitySlotIndex].remainingHitCount = CountBattleHitsForTarget(entitySlotIndex, hitCount);
     }
 }
 
-s32 func_800A4844(s32 arg0) {
-    s32 status = D_800ED148.entities[arg0].status;
-    s32 flags  = D_800ED148.entities[arg0].flags;
-    
-    if((status & 0x25) || (flags & 0x02004009)) {
+static s32 CanBattlePartyMemberCoverByStatus(s32 partySlotIndex) {
+    s32 persistentStatus = g_battleSystem.entities[partySlotIndex].status;
+    s32 battleStatus = g_battleSystem.entities[partySlotIndex].flags;
+
+    if ((persistentStatus & (STATUS_KO | STATUS_PETRIFY | STATUS_BERSERK)) ||
+        (battleStatus & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP | BATTLE_STATUS_CONFUSE | BATTLE_STATUS_ANGEL_WING))) {
         return 0;
     }
-    
+
     return 1;
 }
 
-s32 func_800A4898(s32 arg0) {
-    if (D_800ED148.entities[arg0].comFileId != 255) {
-        if ((g_battleChars.chars[arg0].characterAbilities & CHAR_ABILITY_COVER) && (func_800A4844(arg0) != 0)) {
-            return arg0;
+static s32 GetBattleCoverCandidateSlot(s32 partySlotIndex) {
+    if (g_battleSystem.entities[partySlotIndex].comFileId != PARTY_SLOT_EMPTY) {
+        if ((g_battleChars.chars[partySlotIndex].characterAbilities & CHAR_ABILITY_COVER) &&
+            (CanBattlePartyMemberCoverByStatus(partySlotIndex) != 0)) {
+            return partySlotIndex;
         }
 
-        return 255;
+        return BATTLE_INVALID_ENTITY_SLOT;
     }
-    
-    return 254;
+
+    return BATTLE_COVER_EMPTY_SLOT;
 }
 
-s32 func_800A493C(s32 arg0) {
-    s32 temp_a0;
-    s32 temp_s0;
-    s32 var_v0;
+static s32 SelectBattleCoveringPartyMember(s32 targetSlotIndex) {
+    s32 lastCandidateSlot;
+    s32 firstCandidateSlot;
+    s32 candidateSlot;
 
-    if (!(D_800ED148.entities[arg0].status & 0x100)) {
-        return 255;
+    if (!(g_battleSystem.entities[targetSlotIndex].status & STATUS_HP_CRITICAL)) {
+        return BATTLE_INVALID_ENTITY_SLOT;
     }
 
-    switch (arg0) {
-        case 0:
-            if ((var_v0 = func_800A4898(1)) == 254 && (var_v0 = func_800A4898(2)) == 254) {
-                return 255;
+    switch (targetSlotIndex) {
+        case BATTLE_COVER_FIRST_SLOT:
+            if ((candidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_MIDDLE_SLOT)) == BATTLE_COVER_EMPTY_SLOT &&
+                (candidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_LAST_SLOT)) == BATTLE_COVER_EMPTY_SLOT) {
+                return BATTLE_INVALID_ENTITY_SLOT;
             }
-            
-            return var_v0;
 
-        case 1:
-            temp_s0 = func_800A4898(0);
-            temp_a0 = func_800A4898(2);
+            return candidateSlot;
 
-            if (temp_s0 == 0) {
-                if (temp_a0 == 2) {
-                    return (func_8009B15C() < 128) * 2;
+        case BATTLE_COVER_MIDDLE_SLOT:
+            firstCandidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_FIRST_SLOT);
+            lastCandidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_LAST_SLOT);
+
+            if (firstCandidateSlot == BATTLE_COVER_FIRST_SLOT) {
+                if (lastCandidateSlot == BATTLE_COVER_LAST_SLOT) {
+                    return (NextBattleRandomByte() < BATTLE_COVER_TIE_THRESHOLD) * BATTLE_COVER_LAST_SLOT;
                 }
-                
-                return 0;
+
+                return BATTLE_COVER_FIRST_SLOT;
             }
 
-            if (temp_a0 == 2) {
-                return temp_a0;
+            if (lastCandidateSlot == BATTLE_COVER_LAST_SLOT) {
+                return lastCandidateSlot;
             }
-            return 255;
+            return BATTLE_INVALID_ENTITY_SLOT;
 
-        case 2:
-            if ((var_v0 = func_800A4898(1)) == 254 && (var_v0 = func_800A4898(0)) == 254) {
-                return 255;
+        case BATTLE_COVER_LAST_SLOT:
+            if ((candidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_MIDDLE_SLOT)) == BATTLE_COVER_EMPTY_SLOT &&
+                (candidateSlot = GetBattleCoverCandidateSlot(BATTLE_COVER_FIRST_SLOT)) == BATTLE_COVER_EMPTY_SLOT) {
+                return BATTLE_INVALID_ENTITY_SLOT;
             }
-            
-            return var_v0;
+
+            return candidateSlot;
     }
 
-    return 255;
+    return BATTLE_INVALID_ENTITY_SLOT;
 }
 
-/**
- * @brief Redirect a single-hit enemy attack to a covering ally.
- *
- * Applies to a one-hit enemy attack (action 8) with no damage-type bits. If
- * func_800A493C finds an ally to cover the target, the original target is
- * kept in D_800ED148.unk1319 and the ally's mask is returned.
- *
- * @param arg0 Hit count of the action.
- * @param arg1 Target mask.
- * @return The covering ally's mask, or @p arg1.
- */
-u16 func_800A4A74(s32 arg0, u16 arg1) {
-    u8 sp10;
-    s32 temp_v0;
+static u16 RedirectBattleEnemyAttackTargetForCover(s32 hitCount, u16 targetMask) {
+    u8 targetSlotIndex;
+    s32 coveringSlotIndex;
 
-    if ((arg0 == 1) && (D_800EE4C0.unk0 >= 3)) {
-        if (D_800EE4C0.unk1 == 8 && !(D_800ED148.unk130F & 4) && !(g_kernel.enemyAttacks[D_800EE4C0.statusCode].attackFlags & ATTACK_DAMAGE_TYPE)) {
-            func_800A4FC4(arg1, &sp10);
-            
-            temp_v0 = func_800A493C(sp10);
-            if (temp_v0 != 255) {
-                D_800ED148.unk1319 = sp10;
-                return func_800A97FC(temp_v0);
+    if (hitCount == 1 && g_battleCommandBuffer.actorSlotIndex >= BATTLE_PARTY_SLOT_COUNT) {
+        if (g_battleCommandBuffer.commandId == BATTLE_COMMAND_ENEMY_ATTACK &&
+            !(g_battleSystem.actionTargetSelectionFlags & BATTLE_TARGET_FLAG_BLOCK_COVER) &&
+            !(g_kernel.enemyAttacks[g_battleCommandBuffer.primaryAbilityId].attackFlags & ATTACK_DAMAGE_TYPE)) {
+            WriteBattleMaskBitIndices(targetMask, &targetSlotIndex);
+            coveringSlotIndex = SelectBattleCoveringPartyMember(targetSlotIndex);
+            if (coveringSlotIndex != BATTLE_INVALID_ENTITY_SLOT) {
+                g_battleSystem.coveredTargetSlotIndex = targetSlotIndex;
+                return GetBattleEntitySlotMask(coveringSlotIndex);
             }
         }
     }
-    
-    D_800ED148.unk1319 = 255;
-    return arg1;
+
+    g_battleSystem.coveredTargetSlotIndex = BATTLE_INVALID_ENTITY_SLOT;
+    return targetMask;
 }
 
-/**
- * @brief Unpack a 16-bit value into entity fields.
- *
- * Stores the lower 13 bits as a halfword at D_800ED148.unk12E0,
- * and the upper 3 bits (shifted right 13) as a byte at D_800ED148.unk130F.
- *
- * @param arg0 Packed 16-bit value.
- */
-void func_800A4B68(u16 arg0) {
-    D_800ED148.unk12E0 = arg0 & 0x1FFF;
-    arg0 = (arg0 & 0xE000) >> 13;
+void UnpackBattleActionTargetMask(u16 packedTargetMask) {
+    g_battleSystem.requestedHitTargetMask = packedTargetMask & BATTLE_PACKED_TARGET_MASK;
+    packedTargetMask = (packedTargetMask & BATTLE_PACKED_TARGET_FLAG_MASK) >> BATTLE_PACKED_TARGET_FLAG_SHIFT;
  
-    D_800ED148.unk130F = arg0;
+    g_battleSystem.actionTargetSelectionFlags = packedTargetMask;
 }
 
-void func_800A4B88(u16 arg0, s32 arg1) {
-    s32 i;
-    s32 var_s0;
-    u16 var_a1;
+void BuildBattleActionHitTargetMasks(u16 packedTargetMask, s32 hitCount) {
+    s32 hitIndex;
+    s32 includeKnockedOutParty;
+    u16 targetMask;
 
-    func_800A4B68(arg0);
-    for (i = 0; i < arg1; i++) {
-        if (D_800ED148.unk130F & 1) {
-            D_800ED148.unk130F &= ~4;
-            var_a1 = func_800A475C(D_800ED148.unk12E0);
+    UnpackBattleActionTargetMask(packedTargetMask);
+    for (hitIndex = 0; hitIndex < hitCount; hitIndex++) {
+        if (g_battleSystem.actionTargetSelectionFlags & BATTLE_TARGET_FLAG_SELECT_RANDOM) {
+            g_battleSystem.actionTargetSelectionFlags &= ~BATTLE_TARGET_FLAG_BLOCK_COVER;
+            targetMask = SelectRandomBattleTargetOnMaskedSide(g_battleSystem.requestedHitTargetMask);
         } 
         
         else {
-            var_a1 = D_800ED148.unk12E0;
+            targetMask = g_battleSystem.requestedHitTargetMask;
         }
         
         
-        if (!(D_800ED148.unk130F & 4)) {
-            if (D_800ED148.unk130F & 2) {
-                var_s0 = 1;
+        if (!(g_battleSystem.actionTargetSelectionFlags & BATTLE_TARGET_FLAG_BLOCK_COVER)) {
+            if (g_battleSystem.actionTargetSelectionFlags & BATTLE_TARGET_FLAG_INCLUDE_KNOCKED_OUT_PARTY) {
+                includeKnockedOutParty = 1;
            }
                
            else {
-                var_s0 = 0;
+                includeKnockedOutParty = 0;
             }
             
-            var_a1 = func_800A4EA0(var_a1, var_s0);
+            targetMask = FilterOrReplaceBattleTargetMask(targetMask, includeKnockedOutParty);
         } 
         
         else {
             
-           if (D_800ED148.unk130F & 2) {
-                var_s0 = 1;
+           if (g_battleSystem.actionTargetSelectionFlags & BATTLE_TARGET_FLAG_INCLUDE_KNOCKED_OUT_PARTY) {
+                includeKnockedOutParty = 1;
            }
                
            else {
-                var_s0 = 0;
+                includeKnockedOutParty = 0;
             }
             
-            var_a1 = func_800A4E08(var_a1, var_s0);
+            targetMask = BuildBattleTargetGroupMask(targetMask, includeKnockedOutParty);
         }
         
-        D_800ED148.unk12B8[i] = func_800A4A74(arg1, var_a1);
+        g_battleSystem.hitTargetMasks[hitIndex] = RedirectBattleEnemyAttackTargetForCover(hitCount, targetMask);
     }
     
-    D_800ED148.unk130A = var_s0;
-    func_800A47E4(arg1);
+    g_battleSystem.actionTargetsIncludeKoParty = includeKnockedOutParty;
+    InitializeBattleRemainingHitCounts(hitCount);
 }
 
-void func_800A4C84(u16 arg0) {
-    u8 sp10[8];
-    s32 temp_s1;
-    s32 var_s0;
-    s32 i;
-    s32 var_s5 = 0;
-    s32 var_s7;
-    s32 var_a0;
+void ProcessBattleActionHitTargets(u16 packedTargetMask) {
+    u8 targetSlotIndices[8];
+    s32 targetCount;
+    s32 targetIndex;
+    s32 hitIndex;
+    s32 totalTargetCount = 0;
+    s32 canProcessHits;
+    s32 targetResultCount;
 
 
-    func_800A4B88(arg0, D_800EE4C0.unkB);
+    BuildBattleActionHitTargetMasks(packedTargetMask, g_battleCommandBuffer.hitCount);
     
-    for (i = 0; i < D_800EE4C0.unkB; i++) {
-        temp_s1 = func_800A4FC4(D_800ED148.unk12B8[i], sp10);
-        var_s5 += temp_s1;
+    for (hitIndex = 0; hitIndex < g_battleCommandBuffer.hitCount; hitIndex++) {
+        targetCount = WriteBattleMaskBitIndices(g_battleSystem.hitTargetMasks[hitIndex], targetSlotIndices);
+        totalTargetCount += targetCount;
 
-        if (temp_s1 != 0) {
-            if (i == 0) {
-                var_s7 = func_800A5004();
+        if (targetCount != 0) {
+            if (hitIndex == 0) {
+                canProcessHits = CanContinueBattleActionCasts();
             }
             
-            if (var_s7 != 0) {
-                for (var_s0 = 0; var_s0 < temp_s1; var_s0++) {
-                    if (func_800A517C(sp10[var_s0], D_800ED148.unk130A) != 0) {
+            if (canProcessHits != 0) {
+                for (targetIndex = 0; targetIndex < targetCount; targetIndex++) {
+                    if (TryProcessBattleActionTargetHit(targetSlotIndices[targetIndex], g_battleSystem.actionTargetsIncludeKoParty) != 0) {
                         goto end;
                     }
                 }
             }
                 
             else {
-                D_800ED148.unk132B = 1;
-                D_800ED148.unk12F0--;
+                g_battleSystem.stopRemainingCasts = 1;
+                g_battleSystem.resolvedCastCount--;
                 break;
             }
         } 
             
         else {
-            D_800ED148.unk132B = 1;
-            D_800ED148.unk12F0--;
+            g_battleSystem.stopRemainingCasts = 1;
+            g_battleSystem.resolvedCastCount--;
             break;
         }
     }
 
 
     end:
-    var_a0 = 0;
-    if (D_800ED148.unk12F4 == 0) {
-        var_a0 = var_s5;
+    targetResultCount = 0;
+    if (g_battleSystem.actionFailed == 0) {
+        targetResultCount = totalTargetCount;
     }
-    func_800A4DD4(var_a0);
+    FinalizeBattleActionTargetResultCount(targetResultCount);
 }
 
-/**
- * @brief Append a value to the battle command queue and set the current command.
- *
- * Increments the queue index at D_800ED148[0x5C0], stores the value at the
- * computed queue slot (stride 20), and also stores it at D_800ED148[0x1305].
- *
- * @param a0 Command value to store.
- */
-void func_800A4DD4(s32 arg0) {
-    D_800ED148.entries[D_800ED148.unk5C0++].unk10 = arg0;
-    D_800ED148.unk1305 = arg0;
+void FinalizeBattleActionTargetResultCount(s32 targetResultCount) {
+    g_battleSystem.entries[g_battleSystem.actionEntryIndex++].targetResultCount = targetResultCount;
+    g_battleSystem.lastActionTargetResultCount = targetResultCount;
 }
 
-u16 func_800A4E08(u16 arg0, u32 arg1) {
-    if (arg1 == 0) {
-        arg1 = func_800AE568();
-    }
-    
-    else {
-        arg1 = func_800AE64C();
+u16 BuildBattleTargetGroupMask(u16 requestedTargetMask, u32 includeKnockedOutParty) {
+    u32 targetMask;
+    if (includeKnockedOutParty == 0) {
+        targetMask = BuildBattleLivingTargetMask();
     }
 
-    if (arg0 == 255) {
-        arg1 &= 0xFF;
-    }
-    
-    else if (arg0 > 7) {
-        arg1 &= 0xF8;
-    }
-        
     else {
-        arg1 &= 7;
+        targetMask = BuildBattleTargetMaskIncludingKoParty();
     }
 
-    arg0 = arg1;
-    
-    if (arg0 == 0) {
-        D_800ED148.header.unkE = 1;
+    if (requestedTargetMask == BATTLE_ACTION_ALL_SLOTS_MASK) {
+        targetMask &= BATTLE_ACTION_ALL_SLOTS_MASK;
     }
-    
+
+    else if (requestedTargetMask > BATTLE_PARTY_TARGET_MASK) {
+        targetMask &= BATTLE_ACTION_ENEMY_SLOTS_MASK;
+    }
+
     else {
-        D_800ED148.header.unkE = 0;
+        targetMask &= BATTLE_PARTY_TARGET_MASK;
     }
-    
-    return arg0;
+
+    requestedTargetMask = targetMask;
+
+    if (requestedTargetMask == 0) {
+        g_battleSystem.header.noValidActionTargets = 1;
+    }
+
+    else {
+        g_battleSystem.header.noValidActionTargets = 0;
+    }
+
+    return requestedTargetMask;
 }
 
-u16 func_800A4EA0(u16 arg0, u32 arg1) {
-    u8 var_a2;
-    u16 var_v0 = arg0;
+u16 FilterOrReplaceBattleTargetMask(u16 requestedTargetMask, u32 includeKnockedOutParty) {
+    u32 validTargetMask;
+    u8 targetSideMask;
+    u16 targetMask = requestedTargetMask;
 
-    D_800ED148.header.unkE = 0;
-    
-    if (arg1 == 0) {
-        arg1 = func_800AE568();
-    } 
-    
-    else {
-        arg1 = func_800AE64C();
+    g_battleSystem.header.noValidActionTargets = 0;
+
+    if (includeKnockedOutParty == 0) {
+        validTargetMask = BuildBattleLivingTargetMask();
     }
-    var_v0 &= arg1;
 
-    
-    if (var_v0 == 0) {
-        var_a2 = 7;  
-        if (arg0 > 7) {
-            var_a2 = 248;
+    else {
+        validTargetMask = BuildBattleTargetMaskIncludingKoParty();
+    }
+    targetMask &= validTargetMask;
+
+    if (targetMask == 0) {
+        targetSideMask = BATTLE_PARTY_TARGET_MASK;
+        if (requestedTargetMask > BATTLE_PARTY_TARGET_MASK) {
+            targetSideMask = BATTLE_ACTION_ENEMY_SLOTS_MASK;
         }
-        
-        var_v0 = func_800A4F28(arg1, arg0, var_a2);
+
+        targetMask = FindBattleFallbackTargetMask(validTargetMask, requestedTargetMask, targetSideMask);
     }
-    
-    return var_v0;
+
+    return targetMask;
 }
 
-u16 func_800A4F28(u16 arg0, u16 arg1, u16 arg2) {
-    s32 i;
-    u16 mask;
-    u16 var_v0;
-    u16 var_v1;
+u16 FindBattleFallbackTargetMask(u16 validTargetMask, u16 requestedTargetMask, u16 targetSideMask) {
+    s32 shiftIndex;
+    u16 availableTargetsOnSide;
+    u16 higherSlotMask;
+    u16 lowerSlotMask;
 
-    if (D_800ED148.unk1306 != 0) {
-        return arg1;
+    if (g_battleSystem.preserveActionTargetMask != 0) {
+        return requestedTargetMask;
     }
 
-    mask = arg0 & arg2;
-    var_v1 = var_v0 = arg1;
+    availableTargetsOnSide = validTargetMask & targetSideMask;
+    lowerSlotMask = higherSlotMask = requestedTargetMask;
 
-    for (i = 0; i < 8; i++) {
-        var_v0 <<= 1;
-        if (mask & var_v0) {
-            return var_v0;
-        }    
+    for (shiftIndex = 0; shiftIndex < BATTLE_ACTION_TARGET_MASK_SEARCH_BITS; shiftIndex++) {
+        higherSlotMask <<= 1;
+        if (availableTargetsOnSide & higherSlotMask) {
+            return higherSlotMask;
+        }
     }
-    
-    for (i = 0; i < 8; i++) {
-        var_v1 >>= 1;
-        if (mask & var_v1) {
-            return var_v1;
-        } 
+
+    for (shiftIndex = 0; shiftIndex < BATTLE_ACTION_TARGET_MASK_SEARCH_BITS; shiftIndex++) {
+        lowerSlotMask >>= 1;
+        if (availableTargetsOnSide & lowerSlotMask) {
+            return lowerSlotMask;
+        }
     }
-    
-    D_800ED148.header.unkE = 1;
-    return arg1;
+
+    g_battleSystem.header.noValidActionTargets = 1;
+    return requestedTargetMask;
 }
 
-/**
- * @brief Extract set bit positions from a 16-bit mask into a buffer.
- *
- * Iterates over bits 0-15. For each set bit, stores the bit position
- * to *dst and increments dst. Returns the count of set bits (masked to 8 bits).
- *
- * @param mask 16-bit bitmask to scan.
- * @param dst Destination buffer for bit positions.
- * @return Number of set bits found (0-16), masked to u8.
- */
-u8 func_800A4FC4(u16 mask, u8* arg1) {
-    s32 count;
+u8 WriteBattleMaskBitIndices(u32 mask, u8* bitIndices) {
+    u16 narrowedMask = mask;
+    s32 setBitCount;
     u16 bit;
-    s32 i;
+    s32 bitIndex;
 
-    count = 0;
+    setBitCount = 0;
     bit = 1;
 
-    for (i = 0; i < 16; i++) {
-        if (mask & bit) {
-            *arg1++ = i;
-            count++;
+    for (bitIndex = 0; bitIndex < BATTLE_BIT_INDEX_MASK_WIDTH; bitIndex++) {
+        if (narrowedMask & bit) {
+            *bitIndices++ = bitIndex;
+            setBitCount++;
         }
 
         bit <<= 1;
     }
     
-    return count;
+    return setBitCount;
 }
 
-s32 func_800A5004(void) {
-    if ((D_800ED148.unk12F2 == 0) || (D_800ED148.unk12F0 == 0)) {
+s32 CanContinueBattleActionCasts(void) {
+    if ((g_battleSystem.activeActionTaskQueueIndex == 0) || (g_battleSystem.resolvedCastCount == 0)) {
         return 1;
     }
-    
-    if(D_800ED148.unk130C != 0) {
+
+    if(g_battleSystem.processingReflectedMagic != 0) {
         return 1;
     }
-    
-    if (D_800EE4C0.unk1 == 16) {
-        if (D_800ED148.entities[D_800EE4C0.unk0].status & 1) {
-            goto x;
+
+    if (g_battleCommandBuffer.commandId == BATTLE_COMMAND_SLOT) {
+        if (g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].status & STATUS_KO) {
+            goto cannotContinueCasts;
         }
 
         return 1;
     }
 
-    
-    if (D_800ED148.unk12F0 == 1) {
-        if (!(D_800ED148.entities[D_800EE4C0.unk0].flags & 0x20000) && !(D_800ED148.entities[D_800EE4C0.unk0].flags & 0x40000)) {
+
+    if (g_battleSystem.resolvedCastCount == 1) {
+        if (!(g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].flags & BATTLE_STATUS_DOUBLE) && !(g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].flags & BATTLE_STATUS_TRIPLE)) {
             return 0;
         }
     }
-    
-    if ((D_800ED148.unk12F0 == 2) && !((D_800ED148.entities[D_800EE4C0.unk0].flags & 0x40000))) {
+
+    if ((g_battleSystem.resolvedCastCount == 2) && !((g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].flags & BATTLE_STATUS_TRIPLE))) {
       return 0;
     }
 
-    if ((D_800ED148.entities[D_800EE4C0.unk0].status & 0x35)) {
-        return 0;    
-    }
-    
-    if ((D_800ED148.entities[D_800EE4C0.unk0].flags & 0x4009)) {
-        x:
+    if ((g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].status & (STATUS_KO | STATUS_PETRIFY | STATUS_SILENCE | STATUS_BERSERK))) {
         return 0;
     }
-    
+
+    if ((g_battleSystem.entities[g_battleCommandBuffer.actorSlotIndex].flags & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP | BATTLE_STATUS_CONFUSE))) {
+        cannotContinueCasts:
+        return 0;
+    }
+
     return 1;
 }
 
-s32 func_800A517C(s32 arg0, s32 arg1) {
-    if (((arg1 == 0) || (arg0 > 2)) && (D_800ED148.entities[arg0].status & 1)) {
-        D_800ED148.unk132B = 1;
-        D_800ED148.unk12F0--;
+s32 TryProcessBattleActionTargetHit(s32 targetSlotIndex, s32 includeKnockedOutParty) {
+    if (((includeKnockedOutParty == 0) || (targetSlotIndex >= BATTLE_PARTY_SLOT_COUNT)) && (g_battleSystem.entities[targetSlotIndex].status & STATUS_KO)) {
+        g_battleSystem.stopRemainingCasts = 1;
+        g_battleSystem.resolvedCastCount--;
         return 1;
     }
-    
-    func_800A09D0(arg0);
-    func_800A5210(arg0);
+
+    ResolveBattleActionHitForTarget(targetSlotIndex);
+    AppendBattleActionResult(targetSlotIndex);
     return 0;
 }
 
-void func_800A5210(s32 arg0) {
-    SubEntry* temp_v1;
+void AppendBattleActionResult(s32 targetSlotIndex) {
+    BattleTargetEffectResult *targetResult;
 
-    temp_v1 = &D_800ED148.Array844[D_800ED148.unk5C1++];
-    temp_v1->unk0 = arg0;
-    temp_v1->unk1 = D_800EE4C0.unk4;
-    temp_v1->unk2 = D_800EE4C0.flags5;
-    temp_v1->unk3 = D_800EE4C0.flags6;
-    temp_v1->unk4 = D_800EE4C0.unk1E;
-    temp_v1->unk6 = D_800EE4C0.unkC;
-    temp_v1->unk8 = D_800EE4C0.unk10;
-    temp_v1->unkC = D_800EE4C0.unk7;
-    temp_v1->unkD = D_800EE4C0.unk8;
-    temp_v1->unkE = D_800EE4C0.unk9;
-    temp_v1->unkF = D_800EE4C0.unkA;
-    temp_v1->unk10 = D_800EE4C0.unk20;
-    temp_v1->unk12 = D_800EE4C0.unk14;
-    temp_v1->unk14 = D_800EE4C0.unk18;
+    targetResult = &g_battleSystem.actionResults[g_battleSystem.actionResultIndex++];
+    targetResult->primary.slotIndex = targetSlotIndex;
+    targetResult->primary.hitAnimationId = g_battleCommandBuffer.hitAnimationId;
+    targetResult->primary.effectFlags = g_battleCommandBuffer.effectFlags;
+    targetResult->primary.outcomeFlags = g_battleCommandBuffer.outcomeFlags;
+    targetResult->primary.persistentStatus.value = g_battleCommandBuffer.primaryPersistentStatus;
+    targetResult->primary.hpAmount = g_battleCommandBuffer.primaryHpAmount;
+    targetResult->primary.battleStatus.value = g_battleCommandBuffer.primaryBattleStatus;
+    targetResult->secondary.slotIndex = g_battleCommandBuffer.secondaryTargetSlotIndex;
+    targetResult->secondary.hitAnimationId = g_battleCommandBuffer.secondaryHitAnimationId;
+    targetResult->secondary.effectFlags = g_battleCommandBuffer.secondaryEffectFlags;
+    targetResult->secondary.outcomeFlags = g_battleCommandBuffer.secondaryOutcomeFlags;
+    targetResult->secondary.persistentStatus.value = g_battleCommandBuffer.secondaryPersistentStatus;
+    targetResult->secondary.hpAmount = g_battleCommandBuffer.secondaryHpAmount;
+    targetResult->secondary.battleStatus.value = g_battleCommandBuffer.secondaryBattleStatus;
 }
 
-void func_800A52E4(s32 arg0) {
-    if (func_800A5688(arg0) != 0) {
-        if (!((D_800ED148.entities[arg0].status & 4) 
-            || (D_800ED148.entities[arg0].flags & 9) 
-            || (D_800ED148.entities[arg0].controlFlags & 0xC))) 
-        {
-            if ((D_800ED148.entities[arg0].status & 0x20) || (D_800ED148.entities[arg0].flags & 0x2004000)) {
-                func_800B1624(arg0);
-                D_800ED148.entities[arg0].controlFlags |= 4;
-            } 
-            
-            else {
-                func_800A6218(arg0);
-                D_800ED148.entities[arg0].controlFlags |= 8;
+static void UpdateBattleEntityAtbAndRequestTurn(s32 entitySlotIndex) {
+    if (AdvanceBattleEntityAtb(entitySlotIndex) != 0) {
+        if (!((g_battleSystem.entities[entitySlotIndex].status & STATUS_PETRIFY) ||
+              (g_battleSystem.entities[entitySlotIndex].flags & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP)) ||
+              (g_battleSystem.entities[entitySlotIndex].controlFlags &
+               (BATTLE_ENTITY_CONTROL_AUTO_TURN_REQUESTED | BATTLE_ENTITY_CONTROL_TURN_REQUESTED)))) {
+            if ((g_battleSystem.entities[entitySlotIndex].status & STATUS_BERSERK) ||
+                (g_battleSystem.entities[entitySlotIndex].flags & (BATTLE_STATUS_CONFUSE | BATTLE_STATUS_ANGEL_WING))) {
+                RequestAutomaticBattleEntityTurn(entitySlotIndex);
+                g_battleSystem.entities[entitySlotIndex].controlFlags |= BATTLE_ENTITY_CONTROL_AUTO_TURN_REQUESTED;
+            } else {
+                RequestBattleEntityTurn(entitySlotIndex);
+                g_battleSystem.entities[entitySlotIndex].controlFlags |= BATTLE_ENTITY_CONTROL_TURN_REQUESTED;
             }
         }
     }
-    
-    func_800A5778(arg0);
+
+    SyncBattlePartyAtb(entitySlotIndex);
 }
 
-void func_800A53C4(void) {
-    s32 i;
-    BattleCharData* character;
-    s32 var_v1;
-    s32 var_a0;
-    
-    for (i = 0; i < 3; i++) {
-        character = &g_battleChars.chars[i];
-        if (!(D_800ED148.entities[i].controlFlags & CTRL_FLAG_400)) {
-            var_v1 = character->summoningTimeLeft;
-            if (var_v1 != 0) {
+static void TickBattleGfSummonTimers(void) {
+    s32 partySlotIndex;
+    BattleCharData *character;
+    s32 timeLeft;
+    s32 decrement;
+
+    for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+        character = &g_battleChars.chars[partySlotIndex];
+        if (!(g_battleSystem.entities[partySlotIndex].controlFlags & BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED)) {
+            timeLeft = character->summoningTimeLeft;
+            if (timeLeft != 0) {
                 if (character->battleStatus & BATTLE_STATUS_HASTE) {
-                    var_a0 = 3;
-                } 
-                
-                else {
-                    var_a0 = 2;
+                    decrement = BATTLE_GF_SUMMON_HASTE_TICK;
+                } else {
+                    decrement = BATTLE_GF_SUMMON_NORMAL_TICK;
                 }
-                
+
                 if (character->battleStatus & BATTLE_STATUS_SLOW) {
-                    var_a0 = 1;
+                    decrement = BATTLE_GF_SUMMON_SLOW_TICK;
                 }
-                
-                var_v1 -= var_a0;
-                if (var_v1 < 0) {
-                    var_v1 = 0;
+
+                timeLeft -= decrement;
+                if (timeLeft < 0) {
+                    timeLeft = 0;
                 }
-                
-                character->summoningTimeLeft = var_v1;
+
+                character->summoningTimeLeft = timeLeft;
             }
         }
     }
 }
 
-void func_800A5454(void) {
-    s32 index;
+void UpdateBattleAtbLogic(void) {
+    s32 entitySlotIndex;
 
-    if (D_800ED148.unk5C3 == 0) {
-        D_800ED148.unk12EB = 0;
-        if ((D_800ED148.unk5C2 != 0) && (func_800D0EF8() != 0) && (D_800ED148.header.unk0 == 0)) {
-            D_800ED148.unk12EB = 1;
-            index = 0;
-            func_800A53C4();
-            while(index < 7) {
-                if ((D_800ED148.entities[index].controlFlags & CTRL_ACTIVE) && !(D_800ED148.entities[index].status & 1) && !(D_800ED148.entities[index].controlFlags & CTRL_FLAG_80)) {
-                    func_800A52E4(index);
+    if (g_battleSystem.battleLogicBusy == 0) {
+        g_battleSystem.atbUpdateActive = 0;
+        if ((g_battleSystem.atbUpdatesEnabled != 0) && (CanAdvanceBattleAtb() != 0) && (g_battleSystem.header.actionProcessingLocked == 0)) {
+            g_battleSystem.atbUpdateActive = 1;
+            entitySlotIndex = 0;
+            TickBattleGfSummonTimers();
+            while (entitySlotIndex < BATTLE_AI_ENTITY_SLOT_COUNT) {
+                if ((g_battleSystem.entities[entitySlotIndex].controlFlags & CTRL_ACTIVE) && !(g_battleSystem.entities[entitySlotIndex].status & STATUS_KO) && !(g_battleSystem.entities[entitySlotIndex].controlFlags & BATTLE_AI_ENTITY_ACTION_DISABLED)) {
+                    UpdateBattleEntityAtbAndRequestTurn(entitySlotIndex);
                 }
                 
-                index++;
+                entitySlotIndex++;
             }
         }
         
-        if (D_800ED148.unk12EA != 0) {
-            func_800AEA0C();
+        if (g_battleSystem.pauseAllowed != 0) {
+            UpdateBattleEscapeAttemptFromInput();
         }
     }
 }
 
-/**
- * @brief Store a timer value into an entity entry at D_800ED158.
- *
- * Computes (@c GameConfig.battleSpeed + 1) * 4000, stores it at entry offset 0x10,
- * and clears offset 0x14. The entry is at D_800ED158 + a0 * 208.
- *
- * @param a0 Entity index (stride 208).
- */
-void func_800A554C(s32 arg0) {
-    BattleEntity* temp_v1;
-    
-    temp_v1 = &D_800ED148.entities[arg0];
-    temp_v1->maxAtb = (g_gameState.config.battleSpeed + 1) * 4000;
-    temp_v1->curAtb = 0;
+void InitializeBattleEntityAtb(s32 entitySlotIndex) {
+    BattleEntity *entity;
+
+    entity = &g_battleSystem.entities[entitySlotIndex];
+    entity->maxAtb = (g_gameState.config.battleSpeed + 1) * BATTLE_ATB_BASE_TIME;
+    entity->curAtb = 0;
 }
 
-void func_800A559C(u32 arg0) {
-    s32 result;
-    BattleEntity* temp_a2; 
+void RollBattleEntityStartingAtb(u32 entitySlotIndex) {
+    s32 randomRoll;
+    BattleEntity *entity;
 
-    result = func_8009B15C() & 0x7F;
-    temp_a2 = &D_800ED148.entities[arg0];
-    
-    temp_a2->curAtb = (temp_a2->maxAtb / 100) * ((result + (temp_a2->unkBD[4] / 4)) - 34);
+    randomRoll = NextBattleRandomByte() & BATTLE_STARTING_ATB_RANDOM_MASK;
+    entity = &g_battleSystem.entities[entitySlotIndex];
 
-    if (temp_a2->maxAtb < temp_a2->curAtb) {
-        temp_a2->curAtb = temp_a2->maxAtb;
+    entity->curAtb = (entity->maxAtb / BATTLE_ATB_PERCENT_DIVISOR) *
+        (randomRoll + entity->stats[BATTLE_STAT_SPD] / BATTLE_STARTING_ATB_SPEED_DIVISOR - BATTLE_STARTING_ATB_ROLL_BIAS);
+
+    if (entity->maxAtb < entity->curAtb) {
+        entity->curAtb = entity->maxAtb;
     }
-    
-    if (temp_a2->curAtb < 0) {
-        temp_a2->curAtb = 0;
+
+    if (entity->curAtb < 0) {
+        entity->curAtb = 0;
     }
 }
 
-/**
- * @brief Clear the word at offset 0x24 of a battle entity.
- *
- * @param idx Entity index (stride 0xD0).
- */
-void func_800A565C(s32 arg0) {
-    D_800ED148.entities[arg0].curAtb = 0;
+void ClearBattleEntityAtb(s32 entitySlotIndex) {
+    g_battleSystem.entities[entitySlotIndex].curAtb = 0;
 }
 
-/**
- * @brief Advance an entity's ATB gauge by one tick.
- *
- * Adds (speed + 30) * kernel ATB speed * rate / 100, where rate is 10, or
- * 15 and 5 with entity-data flags 2 and 4, and caps the gauge at its maximum.
- *
- * @param arg0 Entity index.
- * @return 1 once the gauge is full, else 0.
- */
-s32 func_800A5688(s32 arg0) {
-    s32 var_a0;
-    BattleEntity* entity;
-    
-    if ((D_800ED148.entities[arg0].flags & 9) || 
-        (D_800ED148.entities[arg0].status & 4)) {
+static s32 AdvanceBattleEntityAtb(s32 entitySlotIndex) {
+    s32 atbRate;
+    BattleEntity *entity;
+
+    if ((g_battleSystem.entities[entitySlotIndex].flags & (BATTLE_STATUS_SLEEP | BATTLE_STATUS_STOP)) ||
+        (g_battleSystem.entities[entitySlotIndex].status & STATUS_PETRIFY)) {
         return 0;
     }
 
-    entity = &D_800ED148.entities[arg0];
-    
-    var_a0 = 10;
-    if (entity->flags & 2) {
-        var_a0 = 15;
+    entity = &g_battleSystem.entities[entitySlotIndex];
+    atbRate = BATTLE_ATB_NORMAL_RATE;
+    if (entity->flags & BATTLE_STATUS_HASTE) {
+        atbRate = BATTLE_ATB_HASTE_RATE;
     }
-    
-    if (entity->flags & 4) {
-        var_a0 = 5;
+
+    if (entity->flags & BATTLE_STATUS_SLOW) {
+        atbRate = BATTLE_ATB_SLOW_RATE;
     }
-    
-    entity->curAtb += ((entity->unkBD[4] + 30) * g_kernel.misc.atbSpeed * var_a0) / 100;
-    
+
+    entity->curAtb += ((entity->stats[BATTLE_STAT_SPD] + BATTLE_ATB_SPEED_BONUS) *
+                      g_kernel.misc.atbSpeed * atbRate) / BATTLE_ATB_PERCENT_DIVISOR;
+
     if (entity->maxAtb <= entity->curAtb) {
         entity->curAtb = entity->maxAtb;
         return 1;
     }
-    
+
     return 0;
 }
 
-/**
- * @brief Copy entity timer data to display structure for party members.
- *
- * For party members (index < 3), copies two words at offsets +0x10 and +0x14
- * from D_800ED158 (entity data, stride 0xD0) to g_battleChars (display data,
- * stride 0x1D0) at offsets +0x180 and +0x184.
- *
- * @param idx Entity index.
- */
-void func_800A5778(s32 arg0) {
-    BattleEntity* temp_a1;
-    BattleCharData* temp_v1;
+void SyncBattlePartyAtb(s32 entitySlotIndex) {
+    BattleEntity *entity;
+    BattleCharData *character;
 
-    temp_a1 = &D_800ED148.entities[arg0];
-    temp_v1 = &g_battleChars.chars[arg0];
-    
-    if (arg0 < 3) {
-        temp_v1->currentAtb = temp_a1->curAtb;
-        temp_v1->maxAtb = temp_a1->maxAtb;
+    entity = &g_battleSystem.entities[entitySlotIndex];
+    character = &g_battleChars.chars[entitySlotIndex];
+
+    if (entitySlotIndex < BATTLE_PARTY_SLOT_COUNT) {
+        character->currentAtb = entity->curAtb;
+        character->maxAtb = entity->maxAtb;
     }
 }
 
 /**
  * @brief Set up entity battle data and process action.
  *
- * Reads the entity index from D_800ED148[0x12F2], computes the entity
+ * Reads the entity index from g_battleSystem[0x12F2], computes the entity
  * data pointer (stride 44 at offset 0xD64) and status pointer (offset 0x1100),
- * calls func_8009B320 to initialize them, then func_800A5948 to process.
+ * calls ReleaseBattleTaskLink to initialize them, then ClearBattleQueuedActionSlot to process.
  *
  * @param a0 Battle action parameter.
  */
-void func_800A57E0(s32 arg0) {
-    u8 idx = D_800ED148.unk12F2;
-    
-    func_8009B320(arg0, D_800ED148.unkD64[idx], &D_800ED148.unk1100[idx]);
-    func_800A5948(arg0, idx);
+void ReleaseActiveBattleActionQueueSlot(s32 queueSlotIndex) {
+    u8 queueIndex = g_battleSystem.activeActionTaskQueueIndex;
+
+    ReleaseBattleTaskLink(queueSlotIndex, g_battleSystem.actionQueueLinks[queueIndex], &g_battleSystem.actionQueueHeads[queueIndex]);
+    ClearBattleQueuedActionSlot(queueSlotIndex, queueIndex);
 }
 
-s32 func_800A584C(s32 arg0) {
-    s32 count;
-    s32 i;
+s32 CountBattleQueuedActionsForActor(s32 actorSlotIndex) {
+    s32 queuedActionCount;
+    s32 queueSlotIndex;
 
-    for (count = 0, i = 0; i < 11; i++){
-       if (D_800ED148.arrayDE8[2][i][0].link.fwd == arg0) {
-            count++;
+    for (queuedActionCount = 0, queueSlotIndex = 0; queueSlotIndex < BATTLE_ACTION_TASK_SLOT_COUNT; queueSlotIndex++) {
+       if (g_battleSystem.actionQueueEntries[BATTLE_DEFERRED_ACTION_QUEUE_BANK][queueSlotIndex][0].actorSlotIndex == actorSlotIndex) {
+            queuedActionCount++;
         }
-        if (D_800ED148.arrayDE8[1][i][0].link.fwd == arg0) {
-            count++;
+        if (g_battleSystem.actionQueueEntries[BATTLE_EXECUTING_ACTION_QUEUE_BANK][queueSlotIndex][0].actorSlotIndex == actorSlotIndex) {
+            queuedActionCount++;
         }
     }
 
-    return count;
+    return queuedActionCount;
 }
 
-void func_800A589C(s32 arg0) {
-    s32 i;
+void RemoveBattleQueuedActionsForActor(s32 actorSlotIndex) {
+    s32 queueSlotIndex;
 
-    for (i = 0; i < 11; i++) {
-        if (D_800ED148.arrayDE8[2][i][0].link.fwd == arg0) {
-            func_8009B320(i, D_800ED148.unkD64[2], &D_800ED148.unk1100[2]);
-            func_800A5948(i, 2);
+    for (queueSlotIndex = 0; queueSlotIndex < BATTLE_ACTION_TASK_SLOT_COUNT; queueSlotIndex++) {
+        if (g_battleSystem.actionQueueEntries[BATTLE_DEFERRED_ACTION_QUEUE_BANK][queueSlotIndex][0].actorSlotIndex == actorSlotIndex) {
+            ReleaseBattleTaskLink(queueSlotIndex, g_battleSystem.actionQueueLinks[BATTLE_DEFERRED_ACTION_QUEUE_BANK], &g_battleSystem.actionQueueHeads[BATTLE_DEFERRED_ACTION_QUEUE_BANK]);
+            ClearBattleQueuedActionSlot(queueSlotIndex, BATTLE_DEFERRED_ACTION_QUEUE_BANK);
         }
-        
-        if (D_800ED148.arrayDE8[1][i][0].link.fwd == arg0) {
-            func_8009B320(i, D_800ED148.unkD64[1], &D_800ED148.unk1100[1]);
-            func_800A5948(i, 1);
-        }
-    }
-}
 
-void func_800A5948(s32 arg0, s32 arg1) {
-    s32 i;
-    s32 j;
-
-    for (i = 0; i < 2; i++) {
-        D_800ED148.arrayDE8[arg1][arg0][i].link.fwd = 255;
-        
-        for (j = 0; j < 3; j++) {
-            D_800ED148.arrayDE8[arg1][arg0][i].unk6[j] = 0;
+        if (g_battleSystem.actionQueueEntries[BATTLE_EXECUTING_ACTION_QUEUE_BANK][queueSlotIndex][0].actorSlotIndex == actorSlotIndex) {
+            ReleaseBattleTaskLink(queueSlotIndex, g_battleSystem.actionQueueLinks[BATTLE_EXECUTING_ACTION_QUEUE_BANK], &g_battleSystem.actionQueueHeads[BATTLE_EXECUTING_ACTION_QUEUE_BANK]);
+            ClearBattleQueuedActionSlot(queueSlotIndex, BATTLE_EXECUTING_ACTION_QUEUE_BANK);
         }
     }
 }
 
-void func_800A59AC(s32 arg0, s16 arg1, s32 arg2) {
-    BattleUnkDE8* temp_v1;
+void ClearBattleQueuedActionSlot(s32 actionSlotIndex, s32 queueIndex) {
+    s32 subentryIndex;
+    s32 targetMaskIndex;
 
-    if (arg2 != 0) {
-        temp_v1 = &D_800ED148.arrayDE8[2][func_8009B2A4(D_800ED148.unkD64[2], &D_800ED148.unk1100[2], 11)][0];
-    } 
-        
-    else {
-        D_800ED148.entities[arg0].trigType = 0;
-        temp_v1 = &D_800ED148.arrayDE8[0][func_8009B2A4(D_800ED148.unkD64[0], &D_800ED148.unk1100[0], 11)][0];
+    for (subentryIndex = 0; subentryIndex < BATTLE_ACTION_QUEUE_SUBENTRY_COUNT; subentryIndex++) {
+        g_battleSystem.actionQueueEntries[queueIndex][actionSlotIndex][subentryIndex].actorSlotIndex =
+            BATTLE_INVALID_ENTITY_SLOT;
+
+        for (targetMaskIndex = 0; targetMaskIndex < BATTLE_ACTION_TARGET_MASK_COUNT; targetMaskIndex++) {
+            g_battleSystem.actionQueueEntries[queueIndex][actionSlotIndex][subentryIndex].targetMasks[targetMaskIndex] = 0;
+        }
     }
-    
-    temp_v1->link.fwd  = arg0;
-    temp_v1->link.bwd  = 255;
-    temp_v1->unk4      = arg1;
-    temp_v1->link.unk2 = 0;
-    temp_v1->unk6[2]   = 0;
-    temp_v1->unk6[1]   = 0;
-    temp_v1->unk6[0]   = 0;
 }
 
-void func_800A5A7C(s32 arg0, s32 arg1, s32 arg2, s32 arg3, u16 arg4, s32 arg5, InternalStruct* arg6) {
-    if (!(D_800ED148.entities[arg0].status & 1)) {
-        arg6->unk2 = arg0;
-        arg6->unk3 = arg1;
-        arg6->unk4 = arg2;
-        arg6->unk5 = arg3;
-        arg6->unk0 = arg4;
-        arg6->unk6 = arg5;
-        arg6->unk7 = 1;
+void QueueBattleAiScriptEvent(s32 actorSlotIndex, s16 aiScriptType, s32 queuePath) {
+    BattleQueuedAction *queuedAction;
+    s32 queueSlotIndex;
+
+    if (queuePath != BATTLE_AI_QUEUE_DEFAULT_PATH) {
+        queueSlotIndex = AllocateBattleTaskLink(g_battleSystem.actionQueueLinks[BATTLE_AI_QUEUE_DEFERRED_PATH],
+                                                &g_battleSystem.actionQueueHeads[BATTLE_AI_QUEUE_DEFERRED_PATH],
+                                                BATTLE_ACTION_TASK_SLOT_COUNT);
+        queuedAction = &g_battleSystem.actionQueueEntries[BATTLE_AI_QUEUE_DEFERRED_PATH][queueSlotIndex][0];
+    } else {
+        g_battleSystem.entities[actorSlotIndex].pendingAiScriptType = 0;
+        queueSlotIndex = AllocateBattleTaskLink(g_battleSystem.actionQueueLinks[BATTLE_AI_QUEUE_DEFAULT_PATH],
+                                                &g_battleSystem.actionQueueHeads[BATTLE_AI_QUEUE_DEFAULT_PATH],
+                                                BATTLE_ACTION_TASK_SLOT_COUNT);
+        queuedAction = &g_battleSystem.actionQueueEntries[BATTLE_AI_QUEUE_DEFAULT_PATH][queueSlotIndex][0];
+    }
+
+    queuedAction->actorSlotIndex = actorSlotIndex;
+    queuedAction->commandId = BATTLE_COMMAND_TYPE_AI_SCRIPT_EVENT;
+    queuedAction->actionId.aiScriptType = aiScriptType;
+    queuedAction->secondaryAbilityId = 0;
+    queuedAction->targetMasks[2] = 0;
+    queuedAction->targetMasks[1] = 0;
+    queuedAction->targetMasks[0] = 0;
+}
+
+void PrepareBattlePendingAction(s32 actorSlotIndex, s32 commandId, s32 abilityId, s32 secondaryAbilityId, u16 targetMask, s32 commandParameter, BattlePendingAction * pendingAction) {
+    if (!(g_battleSystem.entities[actorSlotIndex].status & STATUS_KO)) {
+        pendingAction->actorSlotIndex = actorSlotIndex;
+        pendingAction->commandId = commandId;
+        pendingAction->abilityId = abilityId;
+        pendingAction->secondaryAbilityId = secondaryAbilityId;
+        pendingAction->targetMask = targetMask;
+        pendingAction->commandParameter = commandParameter;
+        pendingAction->pending = BATTLE_PENDING_ACTION_READY;
         return;
     }
-    
-    if (arg1 == 4) {
-        D_800ED148.entities[arg0].unkB8[0] = arg2;
+
+    if (commandId == BATTLE_COMMAND_ITEM) {
+        g_battleSystem.entities[actorSlotIndex].actionArguments.reservedItemIds[0] = abilityId;
     }
 }
 
-void func_800A5AF4(u32 arg0) {
-    SoundCmd* cmd;
+static void MarkBattlePartyActorActionReady(u32 actorSlotIndex) {
+    BattleActionQueueArguments *queueArguments;
 
-    D_800ED148.entities[arg0].flags &= 0xFF77FFFF;
-    cmd = func_8009B134(110, 240, 0);
-    cmd->unk0 = arg0;
-    func_8009B088(arg0, 1, 19, 0);
-    func_8009B088(arg0, 1, 23, 0);
-    g_battleChars.chars[arg0].battleStatus = D_800ED148.entities[arg0].flags & 0x030E7FFF;
+    g_battleSystem.entities[actorSlotIndex].flags &= ~(BATTLE_STATUS_DEFEND | BATTLE_STATUS_BACK_ATTACKED);
+    queueArguments = QueueBattleActionCommand(BATTLE_QUEUE_COMMAND_SET_ACTION_READY, BATTLE_QUEUE_PRIORITY_HIGH, 0);
+    queueArguments->entity.slotIndex = actorSlotIndex;
+    QueueBattleStatusModelFlagChange(actorSlotIndex, 1, BATTLE_STATUS_DEFEND_INDEX, 0);
+    QueueBattleStatusModelFlagChange(actorSlotIndex, 1, BATTLE_STATUS_BACK_ATTACKED_INDEX, 0);
+    g_battleChars.chars[actorSlotIndex].battleStatus = g_battleSystem.entities[actorSlotIndex].flags & BATTLE_PARTY_STATUS_SNAPSHOT_MASK;
 }
 
-void func_800A5BC4(void) {
-    s32 i;
-    
-    for (i = 3; i < 7; i++) {
-        if (D_800ED148.entities[i].controlFlags & 0x200) {
-            func_800A59AC(i, 1, 2);
-            D_800ED148.entities[i].controlFlags &= ~0x200;
+void QueuePendingBattleEnemyAiTurnScripts(void) {
+    s32 enemySlotIndex;
+
+    for (enemySlotIndex = BATTLE_ENEMY_SLOT_FIRST; enemySlotIndex < BATTLE_AI_ENTITY_SLOT_COUNT; enemySlotIndex++) {
+        if (g_battleSystem.entities[enemySlotIndex].controlFlags & BATTLE_AI_ENTITY_TURN_PENDING) {
+            QueueBattleAiScriptEvent(enemySlotIndex, BATTLE_AI_SCRIPT_TURN, BATTLE_AI_QUEUE_DEFERRED_PATH);
+            g_battleSystem.entities[enemySlotIndex].controlFlags &= ~BATTLE_AI_ENTITY_TURN_PENDING;
         }
     }
 }
 
-void func_800A5C48(InternalStruct* arg0) {
-    s32 i;
-    s32 var_s5;
-    s32 var_s2;
-    s32 var_s3;
-    BattleUnkDE8* temp_v1_3;
+void QueuePendingBattlePartyActions(BattlePendingAction *pendingActions) {
+    s32 pendingActionIndex;
+    s32 targetMaskIndex;
+    s32 queuedActionIndex;
+    s32 queueBankIndex;
+    BattleQueuedAction *queuedAction;
 
-
-    var_s3 = 2;
-    for (i = 0; i < 3; i++) {
-        InternalStruct* p = &arg0[i];
-        if (p->unk7 == 0) {
+    queueBankIndex = BATTLE_DEFERRED_ACTION_QUEUE_BANK;
+    for (pendingActionIndex = 0; pendingActionIndex < BATTLE_PENDING_ACTION_SLOT_COUNT; pendingActionIndex++) {
+        BattlePendingAction *pendingAction = &pendingActions[pendingActionIndex];
+        if (pendingAction->pending == 0) {
             return;
         }
 
-        var_s2 = var_s5 = 0;
-        switch (p->unk3) {
-            case 2:
-                if (i == 0) {
-                    D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[2], &D_800ED148.unk1100[2], 11);
-                    func_800A5AF4(p->unk2);
+        queuedActionIndex = targetMaskIndex = 0;
+        switch (pendingAction->commandId) {
+            case BATTLE_COMMAND_MAGIC:
+                if (pendingActionIndex == 0) {
+                    g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_DEFERRED_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_DEFERRED_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                    MarkBattlePartyActorActionReady(pendingAction->actorSlotIndex);
                 }
-                var_s5 = i;
+                targetMaskIndex = pendingActionIndex;
                 break;
 
-            case 13:
-            case 4:
-                if (i == 0) {
-                    D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[2], &D_800ED148.unk1100[2], 11);
-                    func_800A5AF4(p->unk2);
+            case BATTLE_COMMAND_DOUBLE_ITEM:
+            case BATTLE_COMMAND_ITEM:
+                if (pendingActionIndex == 0) {
+                    g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_DEFERRED_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_DEFERRED_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                    MarkBattlePartyActorActionReady(pendingAction->actorSlotIndex);
                 }
 
-                D_800ED148.entities[p->unk2].unkB8[i] = p->unk4;
-                var_s2 = i;
+                g_battleSystem.entities[pendingAction->actorSlotIndex].actionArguments.reservedItemIds[pendingActionIndex] = pendingAction->abilityId;
+                queuedActionIndex = pendingActionIndex;
                 break;
 
-            case 16:
-                if (i == 0) {
-                    D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[1], &D_800ED148.unk1100[1], 11);
-                    var_s3 = 1;
-                    func_800A5AF4(p->unk2);
+            case BATTLE_COMMAND_SLOT:
+                if (pendingActionIndex == 0) {
+                    g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_EXECUTING_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_EXECUTING_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                    queueBankIndex = BATTLE_EXECUTING_ACTION_QUEUE_BANK;
+                    MarkBattlePartyActorActionReady(pendingAction->actorSlotIndex);
                 }
-                var_s5 = i;
+                targetMaskIndex = pendingActionIndex;
                 break;
 
-            case 5:
-            case 11:
-            case 14:
-            case 15:
-            case 17 ... 22:
-                D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[1], &D_800ED148.unk1100[1], 11);
-                var_s3 = 1;
-                func_800A5AF4(p->unk2);
+            case BATTLE_COMMAND_RENZOKUKEN:
+            case BATTLE_COMMAND_DUEL:
+            case BATTLE_COMMAND_SHOT:
+            case BATTLE_COMMAND_BLUE_MAGIC:
+            case BATTLE_COMMAND_FIRE_CROSS ... BATTLE_COMMAND_MASSIVE_ANCHOR:
+                g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_EXECUTING_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_EXECUTING_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                queueBankIndex = BATTLE_EXECUTING_ACTION_QUEUE_BANK;
+                MarkBattlePartyActorActionReady(pendingAction->actorSlotIndex);
                 break;
 
-            case 254:
-                D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[1], &D_800ED148.unk1100[1], 11);
-                var_s3 = 1;
+            case BATTLE_COMMAND_TYPE_GF_SUMMON:
+                g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_EXECUTING_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_EXECUTING_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                queueBankIndex = BATTLE_EXECUTING_ACTION_QUEUE_BANK;
                 break;
 
-            case 0:
-                D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[2], &D_800ED148.unk1100[2], 11);
+            case BATTLE_COMMAND_NONE:
+                g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_DEFERRED_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_DEFERRED_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
                 break;
 
             default:
-                D_800E3CE8 = func_8009B2A4(D_800ED148.unkD64[2], &D_800ED148.unk1100[2], 11);
-                func_800A5AF4(p->unk2);
+                g_battlePendingActionQueueSlotIndex = AllocateBattleTaskLink(
+                    g_battleSystem.actionQueueLinks[BATTLE_DEFERRED_ACTION_QUEUE_BANK],
+                    &g_battleSystem.actionQueueHeads[BATTLE_DEFERRED_ACTION_QUEUE_BANK], BATTLE_ACTION_TASK_SLOT_COUNT);
+                MarkBattlePartyActorActionReady(pendingAction->actorSlotIndex);
                 break;
         }
 
-        D_800ED148.arrayDE8[var_s3][D_800E3CE8][var_s2].unk6[var_s5] = p->unk0;
-        
-        temp_v1_3 = &D_800ED148.arrayDE8[var_s3][D_800E3CE8][var_s2];
-        temp_v1_3->link.fwd     = p->unk2;
-        temp_v1_3->link.bwd     = p->unk3;
-        temp_v1_3->unk4         = p->unk4;
-        temp_v1_3->link.unk2    = p->unk5;
-        temp_v1_3->link.unk3    = p->unk6;
+        g_battleSystem.actionQueueEntries[queueBankIndex][g_battlePendingActionQueueSlotIndex][queuedActionIndex].targetMasks[targetMaskIndex] = pendingAction->targetMask;
 
-        p->unk7 = 0;
+        queuedAction = &g_battleSystem.actionQueueEntries[queueBankIndex][g_battlePendingActionQueueSlotIndex][queuedActionIndex];
+        queuedAction->actorSlotIndex = pendingAction->actorSlotIndex;
+        queuedAction->commandId = pendingAction->commandId;
+        queuedAction->actionId.abilityId = pendingAction->abilityId;
+        queuedAction->secondaryAbilityId = pendingAction->secondaryAbilityId;
+        queuedAction->commandParameter = pendingAction->commandParameter;
+
+        pendingAction->pending = 0;
     }
 }
 
-/**
- * @brief Queue a command's sub-actions through func_800A5A7C.
- *
- * Slot (command 16) queues one cast of the rolled spell per rolled count;
- * Combine (19) rolls Rinoa's combine attack unless @p arg3 is 1; any other
- * command queues a single sub-action.
- *
- * @param arg0 Sub-action slot for a single sub-action.
- * @param arg1 Acting entity.
- * @param arg2 Battle command.
- * @param arg3 Command argument.
- * @param arg4 Target mask.
- */
-void func_800A5F24(s32 arg0, s32 arg1, s32 arg2, s32 arg3, u16 arg4) {
-    s32 i;
+void PrepareBattleCommandPendingActions(s32 actionSlotIndex, s32 partySlotIndex, s32 commandId, s32 commandArgument, u16 targetMask) {
+    s32 castIndex;
 
-    switch (arg2) {
-        case 16:
-            for (i = 0; i < D_800ED148.unk1320; i++) {
-                func_800A5A7C(arg1, arg2, D_800ED148.unk131F, 0, func_800B0F9C(g_kernel.magic[D_800ED148.unk131F].targetInfo) | func_800B0F7C(g_kernel.magic[D_800ED148.unk131F].targetInfo), 0, &D_800ED148.unk1244[arg1].unk0[i]);
+    switch (commandId) {
+        case BATTLE_COMMAND_SLOT:
+            for (castIndex = 0; castIndex < g_battleSystem.selphieSlotsCastCount; castIndex++) {
+                PrepareBattlePendingAction(
+                    partySlotIndex, commandId, g_battleSystem.selphieSlotsSpellId, 0,
+                    SelectBattleTargetMaskFromPartyPerspective(g_kernel.magic[g_battleSystem.selphieSlotsSpellId].targetInfo) |
+                        BuildBattleActionTargetModifierFlags(g_kernel.magic[g_battleSystem.selphieSlotsSpellId].targetInfo),
+                    0, &g_battleSystem.pendingPartyActions[partySlotIndex].actions[castIndex]);
             }
             return;
-            
-        case 19:
-            if (arg3 == 1) {
-                func_800A5A7C(arg1, arg2, arg3, 4, arg4, 0, &D_800ED148.unk1244[arg1].unk0[arg0]);
+
+        case BATTLE_COMMAND_COMBINE:
+            if (commandArgument == BATTLE_COMBINE_FIXED_COMMAND_ARGUMENT) {
+                PrepareBattlePendingAction(
+                    partySlotIndex, commandId, commandArgument, BATTLE_COMBINE_FIXED_ATTACK_INDEX,
+                    targetMask, 0, &g_battleSystem.pendingPartyActions[partySlotIndex].actions[actionSlotIndex]);
                 return;
             }
-            
-            D_800ED148.unk132C = func_800A2EB8(D_800ED148.entities[arg1].crisisLevel, g_gameState.mainData.limitBreaks.angeloCompleted / 16);
-            func_800A5A7C(arg1, arg2, arg3, D_800ED148.unk132C, func_800B0F9C(g_kernel.rinoaLimitBreaks2[D_800ED148.unk132C].targetInfo) | func_800B0F7C(g_kernel.rinoaLimitBreaks2[D_800ED148.unk132C].targetInfo), 0, &D_800ED148.unk1244[arg1].unk0[arg0]);
+
+            g_battleSystem.selectedCombineAttackIndex = SelectAvailableBattleLimitBreakIndex(
+                g_battleSystem.entities[partySlotIndex].crisisLevel,
+                g_gameState.mainData.limitBreaks.angeloCompleted >> BATTLE_ANGELO_ATTACK_MASK_SHIFT);
+            PrepareBattlePendingAction(
+                partySlotIndex, commandId, commandArgument, g_battleSystem.selectedCombineAttackIndex,
+                SelectBattleTargetMaskFromPartyPerspective(g_kernel.rinoaLimitBreaks2[g_battleSystem.selectedCombineAttackIndex].targetInfo) |
+                    BuildBattleActionTargetModifierFlags(g_kernel.rinoaLimitBreaks2[g_battleSystem.selectedCombineAttackIndex].targetInfo),
+                0, &g_battleSystem.pendingPartyActions[partySlotIndex].actions[actionSlotIndex]);
             return;
     }
 
-    
-    func_800A5A7C(arg1, arg2, arg3, 0, arg4, 0, &D_800ED148.unk1244[arg1].unk0[arg0]);
+    PrepareBattlePendingAction(partySlotIndex, commandId, commandArgument, 0, targetMask, 0,
+                               &g_battleSystem.pendingPartyActions[partySlotIndex].actions[actionSlotIndex]);
 }

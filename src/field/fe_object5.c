@@ -871,9 +871,9 @@ s32 opHandler_MUSICCHANGE(void) {
 s32 opHandler_MUSICREPLAY(void) {
     u8 *p;
     if ((s8)g_fieldVars->soundBankSelector == 0) {
-        p = D_8005F388;
+        p = g_soundSequenceBankBufferA;
     } else {
-        p = D_80063388;
+        p = g_soundSequenceBankBufferB;
     }
     g_fieldVars->soundHandle0 = sndCmd10(p);
     sndCmdC0(0, g_fieldVars->musicVolume);
@@ -972,9 +972,9 @@ s32 opHandler_DUALMUSIC(ScriptContext *context) {
     flag[8] = 0;
     g_fieldVars->audioChannel1State = g_fieldVars->nextSoundBank;
     if (g_fieldVars->soundBankSelector != 0) {
-        bank = D_8005F388;
+        bank = g_soundSequenceBankBufferA;
     } else {
-        bank = D_80063388;
+        bank = g_soundSequenceBankBufferB;
     }
     g_fieldVars->soundHandle1 = sndCmd19(bank, masked);
     func_800B19D4();
@@ -1188,10 +1188,10 @@ s32 opHandler_EFFECTLOAD(ScriptContext *context) {
  * @return 2 (continue processing).
  */
 s32 opHandler_EFFECTPLAY(ScriptContext *context) {
-    s32 d = POP(context);
-    s32 c = POP(context);
-    s32 b = POP(context);
-    s32 a = POP(context);
-    sndPlaySfx(a, b, c, d);
+    s32 volume = POP(context);
+    s32 pan = POP(context);
+    s32 addr = POP(context);
+    s32 sfxId = POP(context);
+    sndPlaySfx(sfxId, addr, pan, volume);
     return 2;
 }

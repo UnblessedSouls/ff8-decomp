@@ -55,7 +55,7 @@ enum {
     ICON_TARGET_RETICLE_2 = 0x05,
     ICON_NEXT_PAGE_MARKER = 0x06, /**< Drawn in a message window's bottom-right corner. */
     ICON_BLANK = 0x07, /**< An empty cell, for blanked leading zeros. */
-    ICON_PARTY_NAME_0 = 0x08, /**< A 96x16 strip the battle renders party member 0's name into (func_80037308). */
+    ICON_PARTY_NAME_0 = 0x08, /**< A 96x16 strip the battle renders party member 0's name into (BuildBattlePartyNameImageStrips). */
     ICON_PARTY_NAME_1 = 0x09,
     ICON_PARTY_NAME_2 = 0x0A,
     ICON_GIL = 0x0B, /**< "G" */
@@ -200,7 +200,7 @@ enum {
     ICON_CHOICE_CURSOR_DOWN = 0xB8, /**< The hand cursor, pointing down. */
     ICON_CHOICE_CURSOR_DOWN_2 = 0xB9, /**< The same hand 4 pixels lower: the other frame of its bob. */
     ICON_RED_CROSS = 0xBA,
-    ICON_JUNCTION_MARK = 0xC0, /**< A boxed J: the GF is junctioned. */
+    ICON_JUNCTION_MARK = 0xC0, /**< A boxed J indicating a junction. */
     ICON_TINY_LEFT_CAP = 0xC8,
     ICON_TINY_RIGHT_CAP = 0xC9,
     ICON_BIG_ARROW_RIGHT = 0xCF,
@@ -362,7 +362,7 @@ extern void setNextPageMarkerBrightness(s32 intensity);
 extern void resetNextPageMarkerBrightness(void);
 extern void iconStub(void);
 
-void *drawIcon(void *ot, void *head, s32 idx, s32 x, s32 y, s32 color);
+u8 *DrawIcon(P_TAG *ot, u8 *head, s32 idx, s32 x, s32 y, s32 color);
 void *drawIconClut(void *ot, TSPRT *p, s32 idx, s32 x, s32 y, s32 color, s32 clut);
 
 

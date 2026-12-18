@@ -39,7 +39,7 @@ void effectDrawScriptStart(EffectDrawScript *script) {
     g_effectDrawList->strandLen = model->unk05A;
     for (i = 0; i < g_effectDrawList->strandLen; i++) {
         g_effectDrawList->parts[i] =
-            script->animSet->anims[script->anim].parts[i].unk000;
+            script->animSet->anims[script->anim].parts[i].primary.slotIndex;
     }
     g_effectDrawList->span = script->unk29E;
     effectTrailAim();
@@ -54,8 +54,8 @@ void effectDrawScriptStart(EffectDrawScript *script) {
     if (g_effectDrawList->unk024 == 3) {
         effectStrandsPush(script);
     }
-    from = D_800EF2D0[g_effectDrawList->slot].pos;
-    to = D_800EF2D0[g_effectDrawList->parts[0]].pos;
+    from = g_battleEntitySlots[g_effectDrawList->slot].pos;
+    to = g_battleEntitySlots[g_effectDrawList->parts[0]].pos;
     from.vx -= to.vx;
     from.vy -= to.vy;
     from.vz -= to.vz;
@@ -100,9 +100,9 @@ s32 effectDrawScriptRun(EffectDrawScript *script) {
 
 /** @brief Set the draw list's span from three times the slot's height, clamped. */
 void effectDrawListSpan(s16 slot) {
-    BattleEffectSlot *entry = &D_800EF2D0[slot];
+    BattleEffectSlot *entry = &g_battleEntitySlots[slot];
     /* Both heights are subtracted as raw halfwords before the span is taken. */
-    s16 span = (s16)((u16)entry->unk03C - entry->unk036) * 3;
+    s16 span = (s16)((u16)entry->bounds.maxY - entry->bounds.minY) * 3;
 
     if (span > 0x4000) {
         span = 0x4000;

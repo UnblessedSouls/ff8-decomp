@@ -465,7 +465,7 @@ static void *DrawSaveMenuMemoryCardWindow(SaveMenuCtx *ctx, void *ot, void *prim
 static void *DrawSaveMenuChocoboWorldWindow(SaveMenuCtx *ctx, void *ot, void *prim, s32 x, s32 y, s32 card);
 static void *SaveFileDrawPartyPortraits(void *ot, void *prim, s32 x, s32 y, s32 slot);
 static void *SaveFileDrawPartyLeaderName(void *ot, void *prim, s32 x, s32 y, s32 slot);
-static void *SaveFileDrawDisc(void *ot, void *prim, s32 x, s32 y, s32 slot);
+static void *SaveFileDrawDisc(P_TAG *ot, u8 *prim, s32 x, s32 y, s32 slot);
 static void *SaveFileDrawGilAmount(void *ot, TSPRT *prim, s32 x, s32 y, s32 slot);
 static void *SaveFileDrawLevel(void *ot, SPRT *prim, s32 x, s32 y, s32 slot);
 static void *SaveFileDrawPlaytime(void *ot, TSPRT *prim, s32 x, s32 y, s32 slot);
@@ -2335,14 +2335,14 @@ static void *SaveFileDrawGilAmount(void *ot, TSPRT *prim, s32 x, s32 y, s32 slot
     return prim;
 }
 
-static void *SaveFileDrawDisc(void *ot, void *prim, s32 x, s32 y, s32 slot) {
+static void *SaveFileDrawDisc(P_TAG *ot, u8 *prim, s32 x, s32 y, s32 slot) {
     SaveBlockHeader *data;
     u8 buf[16];
     s32 tx;
 
     data = GetSaveBlockHeader(slot);
     tx = x + 196;
-    prim = drawIcon(ot, prim, ICON_DISC, tx, y + 19, g_menuTint[MENU_TINT_NORMAL]);
+    prim = DrawIcon(ot, prim, ICON_DISC, tx, y + 19, g_menuTint[MENU_TINT_NORMAL]);
     tx = x + 228;
     buf[0] = getMenuString(0xB)[2] + data->disc;
     buf[1] = 0;
@@ -2498,7 +2498,7 @@ static void *SaveFileDrawLocationBox(void *ot, void *prim, s32 x, s32 y) {
     rect.x = x + 128;
     rect.y = y + 31;
     setRectWidthHeight(&rect, 208, 22);
-    return func_8002B898(ot, prim, &rect, g_menuTint[MENU_TINT_NORMAL]);
+    return DrawWindowFrame(ot, prim, &rect, g_menuTint[MENU_TINT_NORMAL]);
 }
 
 static void *SaveFileDrawBlock(SaveMenuCtx *ctx, void *ot, void *prim, s32 x, s32 y, s32 block) {
@@ -4558,7 +4558,7 @@ static void *DrawChocoboWorldReceivedItemRow(void *ot, void *prim, s32 page, s32
     rowX = cfg->windowBackgroundRect.x + offsetX;
     offsetY = rowInPage * 13 + 9;
     rowY = cfg->windowBackgroundRect.y + offsetY;
-    prim = drawIcon(ot, prim, func_801F6B28(id) + 223, rowX, rowY - 2, g_menuTint[MENU_TINT_NORMAL]);
+    prim = DrawIcon(ot, prim, func_801F6B28(id) + 223, rowX, rowY - 2, g_menuTint[MENU_TINT_NORMAL]);
     prim = func_801F0FEC(ot, prim, rowX + 13, rowY, getItemName(id), color);
     countX = rowX + 145;
     return drawNumberMenuTint(ot, prim, (rowY << 16) | (countX & 0xFFFF), count, color);
@@ -4712,7 +4712,7 @@ static void *DrawChocoboWorldBokoStatus(ChocoboWorldMenuCtx *ctx, void *ot, void
     prim = DrawChocoboWorldBcdDigits(ot, prim, tmp, ty, textColor, cw->weaponDamageDigits, 4);
     iconX = x + 13;
     for (i = 0; i < cw->bokoAttack; i++) {
-        prim = drawIcon(ot, prim, ICON_YELLOW_STAR, iconX, ty, g_menuTint[MENU_TINT_NORMAL]);
+        prim = DrawIcon(ot, prim, ICON_YELLOW_STAR, iconX, ty, g_menuTint[MENU_TINT_NORMAL]);
         iconX += 10;
     }
     return prim;

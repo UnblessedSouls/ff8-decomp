@@ -109,7 +109,7 @@ s16 effectEmitterCountStep(EffectEmitter *emitter) {
 static POLY_FT4 *effectSpriteEmit(BattleSpritePrim *prim, u32 *ot, s32 otShift, POLY_FT4 *head) {
     POLY_FT4 *p = head;
     POLY_FT4 *next;
-    BattleSprite *sprite = prim->sprites;
+    BattleSprite *sprite = prim->frameCursor.sprites;
     s32 count = prim->spriteCount;
     s32 i;
     s32 flags;
@@ -150,8 +150,8 @@ static POLY_FT4 *effectSpriteEmit(BattleSpritePrim *prim, u32 *ot, s32 otShift, 
             prim->m.m[1][1] = ONE;
             prim->m.m[0][0] = ONE;
         }
-        w = sprite->w;
-        h = sprite->h;
+        w = sprite->sizeShadeAndCode.fields.width;
+        h = sprite->sizeShadeAndCode.fields.height;
         prim->corners[2].vx = -(w << 3);
         prim->corners[0].vx = -(w << 3);
         prim->corners[3].vx = w << 3;
@@ -169,33 +169,33 @@ static POLY_FT4 *effectSpriteEmit(BattleSpritePrim *prim, u32 *ot, s32 otShift, 
         gte_rtir();
         setlen(p, 9);
         /* One word each: w, shade, h, code and u, v, clut are laid out as the packet's. */
-        *(u32 *)&p->r0 = *(u32 *)&sprite->w;
-        *(u32 *)&p->u0 = *(u32 *)&sprite->u;
+        ((BattleSpriteQuadPacket *)p)->words.colorCode = sprite->sizeShadeAndCode.packed;
+        ((BattleSpriteQuadPacket *)p)->words.uvClut = sprite->texture.packed;
         gte_stclmv(&prim->m.m[0][0]);
         gte_ldclmv(&prim->m.m[0][1]);
         gte_rtir();
         p->r0 = p->b0 = p->g0;
-        shade = p->r0 * prim->colour.r;
+        shade = p->r0 * prim->colour.channels.r;
         p->r0 = shade >> 7;
         gte_stclmv(&prim->m.m[0][1]);
         gte_ldclmv(&prim->m.m[0][2]);
         gte_rtir();
-        p->u2 = sprite->u;
-        shade = p->g0 * prim->colour.g;
+        p->u2 = sprite->texture.fields.u;
+        shade = p->g0 * prim->colour.channels.g;
         p->g0 = shade >> 7;
         gte_stclmv(&prim->m.m[0][2]);
         gte_SetTransMatrix(&prim->mtx);
         gte_ldlv0(prim->m.t);
         gte_rt();
-        p->v1 = sprite->v;
-        shade = p->b0 * prim->colour.b;
+        p->v1 = sprite->texture.fields.v;
+        shade = p->b0 * prim->colour.channels.b;
         p->b0 = shade >> 7;
         gte_stlvnl(prim->m.t);
         gte_SetRotMatrix(&prim->m);
         gte_SetTransMatrix(&prim->m);
         gte_ldv3(&prim->corners[0], &prim->corners[1], &prim->corners[2]);
         gte_rtpt();
-        uv = sprite->u + w - prim->uvInset;
+        uv = sprite->texture.fields.u + w - prim->uvInset;
         if (uv > BATTLE_SPRITE_UV_MAX) {
             uv = BATTLE_SPRITE_UV_MAX;
         }
@@ -209,7 +209,7 @@ static POLY_FT4 *effectSpriteEmit(BattleSpritePrim *prim, u32 *ot, s32 otShift, 
             gte_stsxy3(&p->x0, &p->x1, &p->x2);
             gte_ldv0(&prim->corners[3]);
             gte_rtps();
-            uv = sprite->v + h - prim->uvInset;
+            uv = sprite->texture.fields.v + h - prim->uvInset;
             if (uv > BATTLE_SPRITE_UV_MAX) {
                 uv = BATTLE_SPRITE_UV_MAX;
             }
@@ -243,20 +243,20 @@ static POLY_FT4 *effectSpriteEmit(BattleSpritePrim *prim, u32 *ot, s32 otShift, 
 }
 
 /**
- * @brief The overlay's own copy of @ref func_800C9E10: set a sprite packet up.
+ * @brief The overlay's own copy of @ref RenderBattleSpriteAnimationFrame: set a sprite packet up.
  *
  * @return The prim buffer cursor past the sprites emitted.
  */
 static POLY_FT4 *effectSpritePacket(BattleSpritePrim *prim, u32 *ot, s32 otShift, POLY_FT4 *head) {
     BattleSpriteAnim *anim = prim->anim;
     u16 *offsets = anim->offsets;
-    u8 *frame;
+    BattleSpriteFrame *frame;
 
     prim->frameCount = anim->frameCount;
-    frame = (u8 *)anim + offsets[prim->frame];
-    prim->sprites = (BattleSprite *)frame;
-    prim->spriteCount = *(s32 *)frame;
-    prim->sprites = (BattleSprite *)((s32 *)prim->sprites + 1);
+    frame = GetBattleSpriteAnimationFrame(anim, offsets[prim->frame]);
+    prim->frameCursor.frame = frame;
+    prim->spriteCount = frame->spriteCount;
+    prim->frameCursor.sprites = prim->frameCursor.frame->sprites;
     prim->nextOffset = offsets[prim->frame + 1];
     if (prim->spriteCount < 0) {
         prim->spriteCount &= ~BATTLE_SPRITE_COUNT_FLAG;
@@ -268,16 +268,16 @@ static POLY_FT4 *effectSpritePacket(BattleSpritePrim *prim, u32 *ot, s32 otShift
     prim->corners[0].vz = 0;
     gte_ReadRotMatrix(&prim->mtx);
     if (prim->flags & BATTLE_SPRITE_FLAG_ROTATE) {
-        RotMatrixZ(prim->angle - D_800F02A0, &prim->mtx);
+        RotMatrixZ(prim->angle - g_battleCameraRoll, &prim->mtx);
     } else if (!(prim->flags & BATTLE_SPRITE_FLAG_NO_ROLL)) {
-        RotMatrixZ(-D_800F02A0, &prim->mtx);
+        RotMatrixZ(-g_battleCameraRoll, &prim->mtx);
     }
     if (prim->flags & BATTLE_SPRITE_FLAG_SCALE) {
         prim->scale.vz = ONE;
         ScaleMatrixL(&prim->mtx, &prim->scale);
     }
     if (!(prim->flags & BATTLE_SPRITE_FLAG_COLOUR)) {
-        *(u32 *)&prim->colour = BATTLE_SPRITE_COLOUR_DEFAULT;
+        prim->colour.packed = BATTLE_SPRITE_COLOUR_DEFAULT;
     }
     if (!(prim->flags & BATTLE_SPRITE_FLAG_KEEP_CLUT0)) {
         prim->clutRow[0] = anim->clutRow[0];
@@ -318,7 +318,7 @@ static void effectParticleDrawPacket(EffectParticle *particle, EffectPoseStep *s
     prim->anim = particle->stream;
     prim->frame = particle->unk1D0;
     prim->flags = 0;
-    g_effectPrimCursor = effectSpritePacket(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
+    g_effectPrimCursor = effectSpritePacket(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
     g_effectStackTop += sizeof(BattleSpritePrim);
 }
 

@@ -1,145 +1,124 @@
 #ifndef BC_OBJECT1_H
 #define BC_OBJECT1_H
 
+#include "battle.h"
+#include "battle/bc_object10.h"
 
-void func_80099D30(void);
+enum {
+    BATTLE_DAMAGE_CAP = 9999
+};
 
-void func_80099F18(void);
+enum {
+    BATTLE_CD_READ_UNCOMPRESSED = 0,
+    BATTLE_CD_READ_COMPRESSED = 1
+};
 
-void func_80099F58(void);
+void RunBattleLoop(void);
 
-void func_80099FA0();
+void UpdateBattleEndTimer(void);
 
-void func_80099FE8(void);
+void InitializeBattleDisplayAndUi(void);
 
-void func_8009A160(void);
+void InitializeBattle(void);
 
-void func_8009A1E0(void);
+void QueueBattleInitialEntitySetup(void);
 
-void func_8009A254(void);
+void BeginBattleUpdatePhase(void);
 
-u32 func_8009A2E0(void);
+void QueueBattleEnemyInitializationAiScripts(void);
 
-u32 func_8009A2F4(void);
+u32 IsBattlePaused(void);
 
-void func_8009A308(void);
+u32 IsBattlePauseAllowed(void);
 
-void func_8009A38C(void);
+void WaitForBattleUnpauseAndUpdateFrame(void);
 
-void func_8009A3BC(void);
+void QueueBattleStageOverlayLoad(void);
 
-void func_8009A3F4(void);
+void QueueBattleDisplayAndStageFadeIn(void);
 
-void func_8009A42C(s32, s32);
+void ShowBattleCountdownIfEnabled(void);
 
-void func_8009A4A4(void);
+void QueueBattleEnemyModelLoad(s32 entitySlotIndex, s32 formationSlotIndex);
 
-s32 func_8009A514(s32, s32);
+void QueueBattleEnemyModelLoads(void);
 
-void func_8009A528(s32, s32);
+s32 TestBattleFormationMaskBit(s32 formationMask, s32 slotBitIndex);
 
-void func_8009A638(void);
+void QueueBattleFormationEnemyInitialization(s32 entitySlotIndex, s32 formationSlotIndex);
 
-void func_8009A6A8(s32);
+void QueueBattleInitialEnemyFormation(void);
 
-void func_8009A74C(void);
+void QueueBattleEntityInitialization(s32 entitySlotIndex);
 
-void func_8009A8B4(s32);
+void QueueBattlePartyPlacement(void);
 
-void func_8009A928(void);
+void QueueBattlePartyMemberModelLoad(s32 partySlotIndex);
 
-void func_8009A990(s32);
+void QueueBattlePartyModelLoads(void);
 
-void func_8009AA2C(void);
+void UpdateBattleEndTransitionTask(s32 taskIndex);
 
-void func_8009AAC4(s32);
+void LockBattleActionsAndDisableUi(void);
 
-void func_8009AB54(s32);
+void StartBattleEndTimer(void);
 
-void func_8009AB98(void);
+void QueueBattleEscapeStanceChange(void);
 
-void func_8009ABE4(void);
+void QueueBattleActionCallback(void (*callback)(void));
 
-void func_8009ABFC(void);
+void QueueBattleStatusModelRefresh(s32 slotIndex);
 
-void func_8009AC14(void);
+void SnapshotBattleEntityModelStatuses(s32 entitySlotIndex);
 
-void func_8009AC34(void);
+void QueueBattleStatusModelFlagChange(s32 slotIndex, s32 isBattleStatus, s32 statusIndex, s32 enabled);
 
-void func_8009AC68(void);
+void FadeBattleMusicOutIfAllowed(s32 fadeDuration);
 
-void func_8009ACB4(void);
+s32 NextBattleRandomByte(void);
 
-void func_8009ACEC(void);
+void SeedBattleRandomCursors(s32 seed);
 
-void func_8009AD7C(void);
+void ResetBattleTaskLinks(TaskLink *links, u8 *headIndex, s32 linkCount);
 
-void func_8009AE08(s32);
+u8 FindBattleTaskTailLinkIndex(TaskLink *links, s32 linkCount);
 
-void func_8009AE9C(void);
+s32 FindBattleTaskHeadLinkIndex(TaskLink *links, s32 linkCount);
 
-void func_8009AF14(void*);
+u32 AllocateBattleTaskLink(TaskLink *links, u8 *headIndex, s32 linkCount);
 
-void func_8009AF3C(s32, s32, s32, s32, s32);
+void ReleaseBattleTaskLink(u8 slotIndex, TaskLink *links, u8 *headIndex);
 
-void func_8009AF98(s32);
+void ResetBattleLogicTasks(void);
 
-void func_8009AFF0(s32);
+void RunBattleLogicTasks(void);
 
-void func_8009B088(s32, s32, s32, s32);
+void ReleaseCompletedBattleLogicTasks(void);
 
-void func_8009B0F8(s32);
+void GetBattleResourceDiscLocation(s32 resourceIndex, u32 *sector, u32 *fileSize);
 
-SoundCmd* func_8009B134(s32, s32, void*);
+void StartBattleResourceRead(s32 resourceIndex, u8 *destination, s32 compressed, BattleResourceReadCallback completion);
 
-s32 func_8009B15C(void);
+void CompleteBattleResourceRead(void);
 
-void func_8009B198(s32);
+void UpdateBattleLoopCdRead(void);
 
-void func_8009B208(TaskLink*, u8*, s32);
+void UpdateBattleCdRead(void);
 
-u8 func_8009B238(TaskLink*, s32);
+void ReadBattleFormationRecord(u16 encounterId, BattleFormationRecord *formation);
 
-s32 func_8009B270(TaskLink*, s32);
+s32 RollBattleScaledChance(s32 chance, s32 chanceScale);
 
-u32 func_8009B2A4(TaskLink*, u8*, s32);
+s32 RollBattleChance(s32 chance, s32 chanceScale);
 
-void func_8009B320(u8, TaskLink*, u8*);
+s32 GetBattleRandomInclusive(s32 maximum);
 
-u8 func_8009B390(TaskLink*, s32);
+s32 ClampBattleTargetHpAmount(s32 hpAmount, s32 targetSlotIndex);
 
-// s16 func_8009B3D0(void*); to include this header we must perform a split in the functions
+void AdjustInnateBattleEnemyStatusMasks(s32 entitySlotIndex, u16* statusMask, s32* battleFlagsMask, s32 keepInnateFlags);
 
-void func_8009B428(void);
+void RemoveBattleEntityStatuses(s32 entitySlotIndex, s32 persistentStatusRemovalMask, s32 temporaryStatusRemovalMask);
 
-void func_8009B478(void);
-
-void func_8009B520(void);
-
-void func_8009B59C(s32, s32*, s32*);
-
-void func_8009B5C4(s32, s32, s32, s32);
-
-void func_8009B654(void);
-
-void func_8009B690(void);
-
-void func_8009B6B0(void);
-
-void func_8009B6D0(u16, u8*);
-
-s32 func_8009B74C(s32, s32);
-
-s32 func_8009B79C(s32, s32);
-
-s32 func_8009B7BC(s32);
-
-s32 func_8009B7F4(s32, s32);
-
-void func_8009B878(s32, u16*, s32*, s32);
-
-void func_8009B924(s32, s32, s32);
-
-u16 func_8009BA5C(s32, u16);
+u16 ResolveBattleDuelFinisherTargetMask(s32 moveId, u16 selectedTargetMask);
 
 #endif /* BC_OBJECT1_H */

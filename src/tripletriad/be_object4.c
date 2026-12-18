@@ -236,17 +236,17 @@ void showCardDetail(s32 cardId) {
     s32 count = g_tripleTriadCardCounts[cardId];
 
     if (count > 0) {
-        func_800A1D68(0, func_80023A54(cardId), 1);
+        func_800A1D68(0, GetTripleTriadCardName(cardId), 1);
     } else if (count == 0) {
         g_cardDetailMsg[0] = 6;
         g_cardDetailMsg[1] = 0x22;
-        strcpy((char *)&g_cardDetailMsg[2], func_80023A54(cardId));
+        strcpy((char *)&g_cardDetailMsg[2], GetTripleTriadCardName(cardId));
         strcat(g_cardDetailMsg, g_cardDetailSuffix);
         func_800A1D68(0, g_cardDetailMsg, 1);
     } else {
         g_cardDetailMsg[0] = 6;
         g_cardDetailMsg[1] = 0x25;
-        strcpy((char *)&g_cardDetailMsg[2], func_80023A54(cardId));
+        strcpy((char *)&g_cardDetailMsg[2], GetTripleTriadCardName(cardId));
         strcat(g_cardDetailMsg, g_cardDetailSuffix);
         func_800A1D68(0, g_cardDetailMsg, 1);
     }
@@ -290,7 +290,7 @@ void flushTriadSfxQueue(void) {
         u32 mask = e->param;
         if ((accumMask & mask) == 0) {
             if (e->active == 1) {
-                sndPlaySfx(e->sfxId, mask, e->volume, e->pan);
+                sndPlaySfx(e->sfxId, mask, e->pan, e->volume);
             }
             accumMask |= e->param;
         }
@@ -306,11 +306,11 @@ void flushTriadSfxQueue(void) {
  * @c flushTriadSfxQueue.
  *
  * @param sfxId  Sound-effect id.
- * @param volume Volume (callers pass 0x80).
- * @param pan    Stereo pan (callers pass 0x7F).
+ * @param pan    Stereo pan (callers pass 0x80).
+ * @param volume Volume (callers pass 0x7F).
  * @param param  Per-effect parameter word (also the voice-channel dedup mask).
  */
-void queueTriadSfx(s32 sfxId, s32 volume, s32 pan, s32 param) {
+void queueTriadSfx(s32 sfxId, s32 pan, s32 volume, s32 param) {
     s32 count = D_801D4560;
     if (count < 7) {
         SfxQueueEntry *entry;
@@ -318,8 +318,8 @@ void queueTriadSfx(s32 sfxId, s32 volume, s32 pan, s32 param) {
         entry = &D_801D4500[count];
         entry->active = 1;
         entry->sfxId = sfxId;
-        entry->volume = volume;
         entry->pan = pan;
+        entry->volume = volume;
         entry->param = param;
     }
 }
@@ -341,8 +341,8 @@ void playTriadSfxParam(s32 sfxId, s32 param) {
  *  - 0: wait until the sound engine is idle (@c sndGetEngineState), then issue
  *       @c sndCmd11(0) and advance to state 1.
  *  - 1: copy the Triple Triad sound region @c [D_801A1B88, g_tripleTriadActiveList)
- *       into the inactive bank buffer (@c D_8005F388 / @c D_80063388, chosen by
- *       @c g_battleConfig.unk9), flip the bank selector @c g_battleConfig.unk9, then play the
+ *       into the inactive bank buffer (@c g_soundSequenceBankBufferA / @c g_soundSequenceBankBufferB, chosen by
+ *       @c g_battleConfig.soundBankSelector), flip the bank selector @c g_battleConfig.soundBankSelector, then play the
  *       uploaded bank via @c sndCmd10 / @c sndCmdC0.
  *
  * @param node Task node.
@@ -350,7 +350,7 @@ void playTriadSfxParam(s32 sfxId, s32 param) {
  */
 s32 func_800A238C(SndTaskNode *node) {
     void *buf;
-    s16  sample;
+    s16 sequenceHandle;
 
     switch (node->state) {
     case 0:
@@ -361,16 +361,16 @@ s32 func_800A238C(SndTaskNode *node) {
         }
         return 0;
     case 1:
-        if (g_battleConfig.unk9 == 0) {
-            buf = D_8005F388;
+        if (g_battleConfig.soundBankSelector == 0) {
+            buf = g_soundSequenceBankBufferA;
         } else {
-            buf = D_80063388;
+            buf = g_soundSequenceBankBufferB;
         }
-        g_battleConfig.unk9 ^= 1;
+        g_battleConfig.soundBankSelector ^= 1;
         memmove(buf, D_801A1B88, (s32)&g_tripleTriadActiveList - (s32)D_801A1B88);
-        sample = sndCmd10((s32)buf);
-        D_8005F11C = sample;
-        sndCmdC0(sample, 0x7F);
+        sequenceHandle = sndCmd10((s32)buf);
+        g_musicSequenceHandle = sequenceHandle;
+        sndCmdC0(sequenceHandle, 0x7F);
         return 2;
     }
     return 0;
@@ -890,15 +890,15 @@ void *func_800A2FCC(void *renderCtx, void *prim, s32 color, s32 corners)
  *
  * Formats @p value @c +1 to a decimal glyph string and blanks its leading zero,
  * then emits @c ICON_PAGE followed by the digit(s) via
- * @c drawIcon, advancing the glyph position between each. When @p twoDigit
+ * @c DrawIcon, advancing the glyph position between each. When @p twoDigit
  * is set both the tens and units digits are drawn (advancing 9 then 6);
  * otherwise only the units digit is drawn after the prefix.
  *
  * @param otBase   Ordering-table base for the glyph primitives.
  * @param pkt      Current GPU packet cursor.
- * @param pos      Starting x position (passed to @c drawIcon; advanced per glyph).
- * @param w        Y position forwarded to @c drawIcon.
- * @param col      Color word forwarded to @c drawIcon.
+ * @param pos      Starting x position (passed to @c DrawIcon; advanced per glyph).
+ * @param w        Y position forwarded to @c DrawIcon.
+ * @param col      Color word forwarded to @c DrawIcon.
  * @param value    Number to display (rendered as @c value @c + @c 1).
  * @param twoDigit Non-zero to draw the tens digit as well as the units digit.
  * @return The advanced packet cursor.
@@ -909,13 +909,13 @@ void *func_800A30C8(void *otBase, void *pkt, s32 pos, s32 w, s32 col, s32 value,
     intToDecStringShort(value + 1, buf, ICON_SMALL_DIGIT_0);
     replaceLeadingZeros(&buf[3], 1, ICON_SMALL_DIGIT_0, ICON_BLANK);
 
-    pkt = drawIcon(otBase, pkt, ICON_PAGE, pos, w, col);
+    pkt = DrawIcon(otBase, pkt, ICON_PAGE, pos, w, col);
     pos += 9;
     if (twoDigit != 0) {
-        pkt = drawIcon(otBase, pkt, buf[3], pos, w, col);
+        pkt = DrawIcon(otBase, pkt, buf[3], pos, w, col);
         pos += 6;
     }
-    pkt = drawIcon(otBase, pkt, buf[4], pos, w, col);
+    pkt = DrawIcon(otBase, pkt, buf[4], pos, w, col);
     return pkt;
 }
 
@@ -1053,8 +1053,8 @@ void func_800A3398(s32 scale, RECT *in, RECT *out) {
  *
  * Uses @c abs(scale) as a fixed-point factor (@c 0x1000 == 1.0). When non-zero,
  * scales @c D_801D49C8.view into @c D_801D49C8.work via @c func_800A3398, then
- * renders the frame with the packed color: the two fill passes (@c func_8002B898
- * over the work rect, @c func_8002B8BC over the view rect), bracketed — when the
+ * renders the frame with the packed color: the two fill passes (@c DrawWindowFrame
+ * over the work rect, @c DrawWindowTexturedBackground over the view rect), bracketed — when the
  * scale is below 1.0 — by the inset and clamped draw-area borders
  * (@c func_800A3320 before, @c func_800A3248 after).
  *
@@ -1076,8 +1076,8 @@ DR_AREA *func_800A343C(P_TAG *ot, DR_AREA *prim, s32 scale) {
         if (absScale < 0x1000) {
             prim = func_800A3320(ot, prim, &D_801D49C8.work);
         }
-        result = func_8002B898(ot, prim, &D_801D49C8.work, color);
-        prim = func_8002B8BC(ot, result, &D_801D49C8.view, color, 8);
+        result = DrawWindowFrame(ot, prim, &D_801D49C8.work, color);
+        prim = DrawWindowTexturedBackground(ot, result, &D_801D49C8.view, color, 8);
         if (absScale < 0x1000) {
             prim = func_800A3248(ot, prim, &D_801D49C8.work);
         }
@@ -1092,7 +1092,7 @@ DR_AREA *func_800A343C(P_TAG *ot, DR_AREA *prim, s32 scale) {
  * Copies the @ref CursorState::view rectangle into @ref CursorState::work, then —
  * while sliding (@ref CursorState::slideOffset != 0) — eases the working rect across
  * the screen via the @c D_801D49F8 falloff curve: it draws the outgoing row sliding
- * away, an 8px highlight bar on the leading edge (@c func_8002B3A0), and finally
+ * away, an 8px highlight bar on the leading edge (@c DrawWindowFrameSides), and finally
  * draws the current row into the clipped working rect plus the cursor timer pass
  * (@c func_800A343C). Individual cells are emitted by @p drawCell, called
  * @ref CursorState::unk21 times per row; @c D_801D4B18 / @c D_801D4B1A are the GPU
@@ -1168,7 +1168,7 @@ void *func_800A3528(void *otBase, void *prim, void *(*drawCell)(void *, void *, 
             if (rem >= 9) {
                 cs->work.w = 8;
                 cs->work.x = (u16) cs->view.x + rem - 8;
-                prim = func_8002B3A0(otBase, prim, &cs->work, color, 2);
+                prim = DrawWindowFrameSides(otBase, prim, &cs->work, color, 2);
             }
             cs->work.w = rem - 8;
             cs->work.x = (u16) cs->view.x + 8;
@@ -1180,7 +1180,7 @@ void *func_800A3528(void *otBase, void *prim, void *(*drawCell)(void *, void *, 
             if (rem >= 9) {
                 cs->work.w = 8;
                 cs->work.x = (u16) cs->view.x + delta;
-                prim = func_8002B3A0(otBase, prim, &cs->work, color, 1);
+                prim = DrawWindowFrameSides(otBase, prim, &cs->work, color, 1);
             }
             cs->work.x = (u16) cs->view.x + delta;
             cs->work.w = (u16) cs->view.w - delta - 8;
@@ -1607,7 +1607,7 @@ void *func_800A4098(void *a0, void *a1, s32 a2, s32 a3, s32 stack0) {
  * (@c D_801D4AF6). Otherwise it looks up the cell's card index in
  * @c D_801D4A88, picks a highlight color (7 if the card passes @c GetCardCount,
  * else 1), and emits three primitives at a position derived from the cursor
- * view rect: a glyph (@c drawIcon), the card image (@c func_800A3D2C), and
+ * view rect: a glyph (@c DrawIcon), the card image (@c func_800A3D2C), and
  * a frame (@c func_800A4098). The packet cursor is threaded through and returned.
  *
  * @param otBase  Ordering-table base forwarded to each emitter.
@@ -1643,8 +1643,8 @@ void *func_800A40F0(void *otBase, void *pkt, s32 row, s32 col, s32 xOffset)
     x = (cardImg = D_801D49C8.view.x + xOffset);
     y = cs->view.y + col * 13 + 8;
 
-    pkt = drawIcon(otBase, pkt, ICON_CARD, x + 7, y, cs->packedColor);
-    cardImg = (s32)func_80023A54(cell);
+    pkt = DrawIcon(otBase, pkt, ICON_CARD, x + 7, y, cs->packedColor);
+    cardImg = (s32)GetTripleTriadCardName(cell);
     pkt = func_800A3D2C(otBase, pkt, x + 0x15, y, cardImg, color);
     x += 0x9A;
     return func_800A4098(otBase, pkt, (y << 16) | (x & 0xFFFF), valid, color);
@@ -1653,7 +1653,7 @@ void *func_800A40F0(void *otBase, void *pkt, s32 row, s32 col, s32 xOffset)
 /**
  * @brief Emit one glyph into the OT at a grid cell derived from a linear index.
  *
- * Forwards to @c drawIcon (@c ICON_CHOICE_CURSOR) with the position
+ * Forwards to @c DrawIcon (@c ICON_CHOICE_CURSOR) with the position
  * taken from @p ctx and the column @c a3 @c % @c 11 at a 13px pitch. Returns
  * the advanced packet cursor.
  *
@@ -1663,7 +1663,7 @@ void *func_800A40F0(void *otBase, void *pkt, s32 row, s32 col, s32 xOffset)
  */
 void *func_800A4250(s32 *otBase, void *pkt, func_800A4250_arg2 *ctx, s32 a3) {
     s32 w = ctx->unk02 + 0xB;
-    return drawIcon(otBase, pkt, ICON_CHOICE_CURSOR,
+    return DrawIcon((P_TAG *)otBase, pkt, ICON_CHOICE_CURSOR,
                          ctx->unk00 - 0x13,
                          w + (a3 % 11) * 13,
                          ctx->unk10);
@@ -1699,14 +1699,14 @@ void *func_800A42D0(void *otBase, void *pkt)
     }
 
     pkt = func_800A31EC(otBase, pkt);
-    pkt = drawIcon(otBase, pkt, ICON_NUM, cs->view.x + 0x7F, cs->view.y, cs->packedColor);
+    pkt = DrawIcon(otBase, pkt, ICON_NUM, cs->view.x + 0x7F, cs->view.y, cs->packedColor);
 
     if (D_801D4AF6 >= 0xC) {
         pkt = func_800A2FCC(otBase, pkt, cs->packedColor, 3);
         pkt = func_800A31B8(otBase, pkt, cs->view.x + 0x28, cs->view.y, cs->packedColor, cs->row);
     }
 
-    pkt = drawIcon(otBase, pkt, ICON_CARDS, cs->view.x, cs->view.y, cs->packedColor);
+    pkt = DrawIcon(otBase, pkt, ICON_CARDS, cs->view.x, cs->view.y, cs->packedColor);
     func_800A3398(cs->timer, &cs->view, &cs->work);
     pkt = func_800A3320(otBase, pkt, &cs->work);
     return func_800A3528(otBase, pkt, func_800A40F0);

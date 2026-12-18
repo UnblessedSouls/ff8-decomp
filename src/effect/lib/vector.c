@@ -193,7 +193,7 @@ void effectBlendPointSets(EffectParticle *particle, EffectPoseStep *step) {
     EffectPointSet *b = g_effectDrawList->frames[*srcBId];
 
     if (a != NULL && b != NULL) {
-        s32 *weight = func_800B3698(8);
+        s32 *weight = AllocateBattleScratchpad(8);
         SVECTOR *out = target->points;
         SVECTOR *pa = a->points;
         SVECTOR *pb = b->points;
@@ -215,6 +215,6 @@ void effectBlendPointSets(EffectParticle *particle, EffectPoseStep *step) {
             gte_stsv(out);
             out++;
         }
-        func_800B36B8(8);
+        ReleaseBattleScratchpad(8);
     }
 }

@@ -1,13 +1,10 @@
 #ifndef BC_OBJECT8_H
 #define BC_OBJECT8_H
 
+u8 EncodeBattleMessageDigit(s32 digit);
 
-u8 func_800B00E8(s32);
+void CopyBattleText(u8 *destination, const u8 *source);
 
-void func_800B01E8(u8*, u8*);
-
-s32 func_800B0204(u8*, u8*, s32, u8);
-
-u8* func_800B0248(u8*, u8, u8*);
+s32 CopyBattleTextWithSeparator(u8 *destination, const u8 *source, s32 writtenLength, u8 separator);
 
 #endif /* BC_OBJECT8_H */

@@ -5,7 +5,7 @@
 
 #define CARD_FLAG_80 0x80
 
-extern u16 D_8005EC3E[];
+extern u16 g_tripleTriadCardNameOffsets[];
 
 /**
  * @brief Return a pointer to the global Triple Triad card collection data.
@@ -87,16 +87,16 @@ s32 decrementItem(s32 a0) {
 /**
  * @brief Look up the name string pointer for an item.
  *
- * Uses the D_8005EC3E offset table to compute a pointer to the
+ * Uses the g_tripleTriadCardNameOffsets offset table to compute a pointer to the
  * item's name string. Each table entry is a u16 offset relative
- * to D_8005EC3E - 2.
+ * to g_tripleTriadCardNameOffsets - 2.
  *
  * @param itemId Item index (0..0x6D).
  * @return Pointer to item name string, or 0 if itemId >= 0x6E.
  */
-u8 *func_80023A54(s32 itemId) {
+u8 *GetTripleTriadCardName(s32 itemId) {
     if (itemId < 0x6E) {
-        return (u8 *)(D_8005EC3E[itemId] + (s32)D_8005EC3E - 2);
+        return (u8 *)(g_tripleTriadCardNameOffsets[itemId] + (s32)g_tripleTriadCardNameOffsets - 2);
     }
     return 0;
 }
@@ -255,7 +255,7 @@ s32 func_80023C48(void) {
  *
  * @return Pseudo-random value in [0, 32767].
  */
-s32 func_80023D04(void) {
+s32 NextSharedRandom15Bit(void) {
     TripleTriadData *ptr = getTripleTriadData();
     s32 seed = ptr->rngState;
     ptr->rngState = (seed * 69069) + 1;

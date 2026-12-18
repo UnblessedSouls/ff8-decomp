@@ -31,7 +31,7 @@ void effectBuildMeshPacket(EffectParticle *particle, EffectPoseStep *step) {
 
         gte_SetRotMatrix(&particle->mtx);
         gte_SetTransMatrix(&particle->mtx);
-        g_effectPrimCursor = effectEmitStream(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
+        g_effectPrimCursor = effectEmitStream(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
     } else {
         s32 i;
 
@@ -41,7 +41,7 @@ void effectBuildMeshPacket(EffectParticle *particle, EffectPoseStep *step) {
             particle->mtx.t[2] = particle->offsets[i].vz;
             gte_SetRotMatrix(&particle->mtx);
             gte_SetTransMatrix(&particle->mtx);
-            g_effectPrimCursor = effectEmitStream(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
+            g_effectPrimCursor = effectEmitStream(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
         }
     }
     g_effectStackTop += sizeof(EffectPrimBuild);

@@ -133,14 +133,6 @@ void *drawNumberMenuTint(void *ot, void *sprt, s32 x, s32 value, s32 clut) {
 }
 
 
-/**
- * @brief Draw a number (drawNumber) in the normal menu tint on CLUT row 7.
- *
- * @param ot OT slot the primitives are linked into.
- * @param sprt Packet cursor for the sprites.
- * @param x Packed position: the right edge x in the low half, y in the high half.
- * @param value Number to draw.
- */
-void drawNumberMenuTintDefault(void *ot, void *sprt, s32 x, s32 value) {
-    drawNumber(ot, sprt, x, value, g_menuTint[MENU_TINT_NORMAL], 7);
+u8 *drawNumberMenuTintDefault(P_TAG *orderingTable, u8 *packetCursor, s32 packedPosition, s32 value) {
+    return drawNumber(orderingTable, (SPRT *)packetCursor, packedPosition, value, g_menuTint[MENU_TINT_NORMAL], 7);
 }

@@ -1,0 +1,4 @@
+EnterBattleNoAbilityEffectOverlay = 0x801B0000; // type:func
+EnterBattleStageOverlay = 0x8013E000; // type:func
+EnterRelocatedBattleEffectOverlay = 0x80190000; // type:func
+QueryBattleStageForCameraScript = 0x8013EE04; // type:func

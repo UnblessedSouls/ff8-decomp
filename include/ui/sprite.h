@@ -43,7 +43,7 @@ typedef struct {
     u8 rows[16][0x30];
 } NameStrip;
 
-extern void func_80037308(NameFont *font, NameStrip out[PARTY_SLOT_COUNT]);
+extern void BuildBattlePartyNameImageStrips(NameFont *font, NameStrip out[PARTY_SLOT_COUNT]);
 extern void *DrawPortrait(void *ot, TSPRT *head, s32 idx, s32 x, s32 y, u32 color);
 extern void *DrawPortraitNormalTint(void *ot, void *head, s32 idx, s32 x, s32 y);
 extern void *DrawSpriteFromTable(void *ot, TSPRT *head, SpriteTable *table, s32 idx, s32 x, s32 y, u32 color);

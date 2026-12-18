@@ -3,6 +3,7 @@
  * @brief Fire
  */
 #include "common.h"
+#include "battle/bc_object14.h"
 #include "effect/effect_002.h"
 
 /** @brief Half the frame data the task flips between. */
@@ -57,14 +58,14 @@ typedef struct {
 
 /** @brief The record the effect's frame task runs in. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ u16 frame;
     /* 0x0E */ u8 pad00E[0x10 - 0xE];
 } FireTask; /* 0x10 */
 
 /** @brief The record one of the effect's children runs in. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ s16 frame;      /**< Counts up only once its slot is free. */
     /* 0x0E */ s16 seat;       /**< Which entry of the animation set it plays. */
     /* 0x10 */ u8 pad010[0x20 - 0x10];
@@ -77,7 +78,7 @@ typedef struct {
 
 /** @brief The record one of the flame's sparks runs in. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ u16 frame;
     /* 0x0E */ s16 delay;      /**< Frames to wait before the spark appears. */
     /* 0x10 */ SVECTOR pos;    /**< @c pad carries how fast it is falling. */
@@ -96,7 +97,7 @@ typedef struct {
 
 /** @brief The record one of the flame's bursts runs in. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ s16 frame;
     /* 0x0E */ s16 delay;      /**< Frames to wait before the burst appears. */
     /* 0x10 */ SVECTOR pos;    /**< @c pad carries the ground level beneath it. */
@@ -106,7 +107,7 @@ typedef struct {
 
 /** @brief The record one of the flame's embers runs in. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ u16 frame;      /**< Counts down; the ember ends when it wraps. */
     /* 0x0E */ s16 delay;      /**< Frames to wait before the ember appears. */
     /* 0x10 */ SVECTOR pos;
@@ -114,15 +115,31 @@ typedef struct {
     /* 0x20 */ s16 scale;
 } FireEmber;
 
-static s32 func_801A0174(FireEmber *ember);
-static s32 func_801A02FC(FireSpark *spark);
-static s32 func_801A0434(FireBurst *burst);
-static s32 func_801A0A70(FireChild *flame);
+static inline FireChild *GetFireChild(BattleTaskHeader *taskHeader) {
+    return (FireChild *)taskHeader;
+}
+
+static inline FireBurst *GetFireBurst(BattleTaskHeader *taskHeader) {
+    return (FireBurst *)taskHeader;
+}
+
+static inline FireSpark *GetFireSpark(BattleTaskHeader *taskHeader) {
+    return (FireSpark *)taskHeader;
+}
+
+static inline FireEmber *GetFireEmber(BattleTaskHeader *taskHeader) {
+    return (FireEmber *)taskHeader;
+}
+
+static s32 func_801A0174(BattleTaskHeader *taskHeader);
+static s32 func_801A02FC(BattleTaskHeader *taskHeader);
+static s32 func_801A0434(BattleTaskHeader *taskHeader);
+static s32 func_801A0A70(BattleTaskHeader *taskHeader);
 static void *func_801A0F3C(FireModel *model, u32 *ot, s32 z, void *head);
 static void *func_801A110C(FireModel *model, SVECTOR *at, u32 *ot, void *head);
 static s32 func_801A1284(FireTask *task);
-static s32 func_801A1340(FireChild *cue);
-static s32 func_801A1810(FireTask *task);
+static s32 func_801A1340(BattleTaskHeader *taskHeader);
+static s32 func_801A1810(BattleTaskHeader *taskHeader);
 
 /**
  * @brief Start the effect and hand back its task pool.
@@ -140,25 +157,25 @@ void *func_801A0000(EffectAnimSet *animSet) {
     for (i = 0; i < FIRE_SLOTS; i++) {
         D_801C2CD8[i] = 1;
     }
-    func_800B2A00(&D_801C2D14, &D_801C2D04, sizeof(FireTask), 1);
-    task = func_800B2A84(&D_801C2D14, func_801A1810);
+    InitializeBattleTaskPool(&D_801C2D14, &D_801C2D04, sizeof(FireTask), 1);
+    task = AllocateAndAppendBattleTask(&D_801C2D14, func_801A1810);
     task->frame = 0;
-    func_800B2A00(&D_801C4244, &D_801C2D24, sizeof(FireChild), 150);
+    InitializeBattleTaskPool(&D_801C4244, &D_801C2D24, sizeof(FireChild), 150);
     if (D_801C2CF4->anims->unk010 >= 2) {
-        child = func_800B2A84(&D_801C4244, func_801A0A70);
+        child = AllocateAndAppendBattleTask(&D_801C4244, func_801A0A70);
         child->frame = 0;
         child->seat = 0;
         child->age = 0;
     } else {
-        child = func_800B2A84(&D_801C4244, func_801A1340);
+        child = AllocateAndAppendBattleTask(&D_801C4244, func_801A1340);
         child->frame = 0;
         child->seat = 0;
-        child->slot = D_801C2CF4->anims->parts->unk000;
+        child->slot = D_801C2CF4->anims->parts->primary.slotIndex;
         child->age = 0;
     }
     if (!(D_801C2CF4->flags & EFFECT_ANIMSET_FLAG_LOADED)) {
-        func_800C3BE0(&D_801A187C);
-        func_800BB084(&D_801A1EAC);
+        BindBattleCameraScriptData(&D_801A187C);
+        QueueBattleVramTimUpload(&D_801A1EAC);
     }
     return &D_801C2D14;
 }
@@ -169,40 +186,38 @@ void *func_801A0000(EffectAnimSet *animSet) {
  * @param ember The ember to draw.
  * @return 2 once its frame counter has wrapped past zero.
  */
-static s32 func_801A0174(FireEmber *ember) {
+static s32 func_801A0174(BattleTaskHeader *taskHeader) {
     BattleSpritePrim *prim;
     void *head;
     u32 frame;
 
-    if (ember->delay > 0) {
-        if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    if (GetFireEmber(taskHeader)->delay > 0) {
+        if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
             return 0;
         }
-        ember->delay--;
+        GetFireEmber(taskHeader)->delay--;
     } else {
-        func_800C96E4(&ember->pos, ember->scale, -(ember->scale >> 3));
-        prim = func_800B3698(sizeof(BattleSpritePrim));
-        prim->anim = func_800C94B8(5);
-        prim->frame = 9 - ember->frame;
+        SetupBattleEffectSpriteTransform(&GetFireEmber(taskHeader)->pos, GetFireEmber(taskHeader)->scale, -(GetFireEmber(taskHeader)->scale >> 3));
+        prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
+        prim->anim = GetBattleSpriteAnimationOrDefault(5);
+        prim->frame = 9 - GetFireEmber(taskHeader)->frame;
         prim->clutRow[0] = 4;
         prim->flags = BATTLE_SPRITE_FLAG_KEEP_CLUT0;
         head = D_801D8254;
-        D_801D8254 = func_800C9E10(prim, D_800FA5E8->ot, 2, head);
-        func_800B36B8(sizeof(BattleSpritePrim));
-        if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+        D_801D8254 = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, head);
+        ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
+        if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
             return 0;
         }
-        frame = ember->frame - 1;
-        ember->pos.vx += ember->vel.vx;
-        ember->vel.vx -= ember->vel.vx >> 4;
-        ember->frame = frame;
-        ember->pos.vy += ember->vel.vy;
-        ember->vel.vy += ember->vel.vy >> 4;
-        ember->pos.vz += ember->vel.vz;
-        ember->vel.vz -= ember->vel.vz >> 4;
-        ember->scale -= 0x40;
-        /* bit 15 is set once the counter wraps below zero; this moves it to
-         * bit 1, which reads as the 2 that ends the task. */
+        frame = GetFireEmber(taskHeader)->frame - 1;
+        GetFireEmber(taskHeader)->pos.vx += GetFireEmber(taskHeader)->vel.vx;
+        GetFireEmber(taskHeader)->vel.vx -= GetFireEmber(taskHeader)->vel.vx >> 4;
+        GetFireEmber(taskHeader)->frame = frame;
+        GetFireEmber(taskHeader)->pos.vy += GetFireEmber(taskHeader)->vel.vy;
+        GetFireEmber(taskHeader)->vel.vy += GetFireEmber(taskHeader)->vel.vy >> 4;
+        GetFireEmber(taskHeader)->pos.vz += GetFireEmber(taskHeader)->vel.vz;
+        GetFireEmber(taskHeader)->vel.vz -= GetFireEmber(taskHeader)->vel.vz >> 4;
+        GetFireEmber(taskHeader)->scale -= 0x40;
         return (frame >> 14) & 2;
     }
     return 0;
@@ -214,33 +229,33 @@ static s32 func_801A0174(FireEmber *ember) {
  * @param spark The spark to draw.
  * @return 2 once it has played every frame of its animation.
  */
-static s32 func_801A02FC(FireSpark *spark) {
+static s32 func_801A02FC(BattleTaskHeader *taskHeader) {
     BattleSpritePrim *prim;
     s16 frame;
     void *head;
 
-    if (spark->delay > 0) {
-        if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    if (GetFireSpark(taskHeader)->delay > 0) {
+        if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
             return 0;
         }
-        spark->delay--;
+        GetFireSpark(taskHeader)->delay--;
     } else {
-        func_800C96E4(&spark->pos, spark->scale, -(spark->scale >> 3));
-        prim = func_800B3698(sizeof(BattleSpritePrim));
+        SetupBattleEffectSpriteTransform(&GetFireSpark(taskHeader)->pos, GetFireSpark(taskHeader)->scale, -(GetFireSpark(taskHeader)->scale >> 3));
+        prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
         prim->anim = &D_801C2824;
-        prim->frame = spark->frame;
+        prim->frame = GetFireSpark(taskHeader)->frame;
         prim->flags = 0;
         head = D_801D8254;
-        D_801D8254 = func_800C9E10(prim, D_800FA5E8->ot, 2, head);
-        func_800B36B8(sizeof(BattleSpritePrim));
-        if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+        D_801D8254 = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, head);
+        ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
+        if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
             return 0;
         }
-        frame = spark->frame + 1;
-        spark->pos.vy += spark->pos.pad;
-        spark->pos.pad += spark->pos.pad >> 5;
-        spark->scale -= spark->scale >> 6;
-        spark->frame = frame;
+        frame = GetFireSpark(taskHeader)->frame + 1;
+        GetFireSpark(taskHeader)->pos.vy += GetFireSpark(taskHeader)->pos.pad;
+        GetFireSpark(taskHeader)->pos.pad += GetFireSpark(taskHeader)->pos.pad >> 5;
+        GetFireSpark(taskHeader)->scale -= GetFireSpark(taskHeader)->scale >> 6;
+        GetFireSpark(taskHeader)->frame = frame;
         return (frame > FIRE_SPARK_LAST_FRAME) * 2;
     }
     return 0;
@@ -256,7 +271,7 @@ static s32 func_801A02FC(FireSpark *spark) {
  * @param burst The burst to draw.
  * @return 2 once it has played every frame of its animation.
  */
-static s32 func_801A0434(FireBurst *burst) {
+static s32 func_801A0434(BattleTaskHeader *taskHeader) {
     BattleSpritePrim *prim;
     FireSpark *spark;
     FireEmber *ember;
@@ -268,61 +283,59 @@ static s32 func_801A0434(FireBurst *burst) {
     s16 frame;
     void *head;
 
-    if (burst->delay > 0) {
-        if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    if (GetFireBurst(taskHeader)->delay > 0) {
+        if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
             return 0;
         }
-        burst->delay--;
+        GetFireBurst(taskHeader)->delay--;
         return 0;
     }
-    func_800C96E4(&burst->pos, burst->scale, -(burst->scale >> 4));
-    prim = func_800B3698(sizeof(BattleSpritePrim));
+    SetupBattleEffectSpriteTransform(&GetFireBurst(taskHeader)->pos, GetFireBurst(taskHeader)->scale, -(GetFireBurst(taskHeader)->scale >> 4));
+    prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
     prim->anim = &D_801C24CC;
-    prim->frame = burst->frame;
+    prim->frame = GetFireBurst(taskHeader)->frame;
     prim->flags = 0;
     head = D_801D8254;
-    D_801D8254 = func_800C9E10(prim, D_800FA5E8->ot, 2, head);
+    D_801D8254 = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, head);
 
     rot.vx = ONE / 4;
     rot.vy = 0;
     rot.vz = 0;
     RotMatrix(&rot, &m);
-    m.t[0] = burst->pos.vx;
-    m.t[1] = burst->pos.pad;
-    m.t[2] = burst->pos.vz;
-    scale.vx = scale.vy = burst->scale;
+    m.t[0] = GetFireBurst(taskHeader)->pos.vx;
+    m.t[1] = GetFireBurst(taskHeader)->pos.pad;
+    m.t[2] = GetFireBurst(taskHeader)->pos.vz;
+    scale.vx = scale.vy = GetFireBurst(taskHeader)->scale;
     scale.vz = ONE;
     ScaleMatrix(&m, &scale);
-    CompMatrix(&D_800F02C8, &m, &m);
+    CompMatrix(&g_battleCameraMatrix, &m, &m);
     SetRotMatrix(&m);
     SetTransMatrix(&m);
 
-    /* The height, its fraction of the range and the shade are one variable:
-     * split, the height takes a0 away from the prim below. */
-    shade = burst->pos.vy;
+    shade = GetFireBurst(taskHeader)->pos.vy;
     if (shade < -FIRE_GLOW_RANGE) {
         shade = -FIRE_GLOW_RANGE;
     }
     shade = shade * ONE / -FIRE_GLOW_RANGE;
     shade = FIRE_GLOW_SHADE - shade * FIRE_GLOW_SHADE / ONE;
     prim->anim = &D_801C2678;
-    prim->frame = burst->frame;
-    prim->colour.b = shade;
-    prim->colour.g = shade;
-    prim->colour.r = shade;
+    prim->frame = GetFireBurst(taskHeader)->frame;
+    prim->colour.channels.b = shade;
+    prim->colour.channels.g = shade;
+    prim->colour.channels.r = shade;
     prim->flags = BATTLE_SPRITE_FLAG_COLOUR | BATTLE_SPRITE_FLAG_UV_INSET;
     head = D_801D8254;
-    D_801D8254 = func_800C9E10(prim, D_800FA5E8->ot, 2, head);
-    func_800B36B8(sizeof(BattleSpritePrim));
-    if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    D_801D8254 = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, head);
+    ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
+    if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
         return 0;
     }
-    if (burst->frame == 0) {
+    if (GetFireBurst(taskHeader)->frame == 0) {
         for (i = 0; i < 4; i++) {
-            spark = func_800B2A84(&D_801C4244, func_801A02FC);
+            spark = AllocateAndAppendBattleTask(&D_801C4244, func_801A02FC);
             spark->frame = 0;
             spark->delay = i + rand() % 6;
-            spark->pos = burst->pos;
+            spark->pos = GetFireBurst(taskHeader)->pos;
             spark->pos.vx += -150 + rand() % 300;
             spark->pos.vy -= rand() % 100;
             spark->pos.vz += -150 + rand() % 300;
@@ -330,10 +343,10 @@ static s32 func_801A0434(FireBurst *burst) {
             spark->scale = rand() % 1280 + 2560;
         }
         for (i = 0; i < 10; i++) {
-            ember = func_800B2A84(&D_801C4244, func_801A0174);
+            ember = AllocateAndAppendBattleTask(&D_801C4244, func_801A0174);
             ember->frame = rand() % 4 + 5;
             ember->delay = i + rand() % 4;
-            ember->pos = burst->pos;
+            ember->pos = GetFireBurst(taskHeader)->pos;
             ember->pos.vx += -200 + rand() % 400;
             ember->pos.vy -= rand() % 200;
             ember->pos.vz += -200 + rand() % 400;
@@ -343,8 +356,8 @@ static s32 func_801A0434(FireBurst *burst) {
             ember->scale = rand() % 1536 + 2304;
         }
     }
-    frame = burst->frame + 1;
-    burst->frame = frame;
+    frame = GetFireBurst(taskHeader)->frame + 1;
+    GetFireBurst(taskHeader)->frame = frame;
     return (frame > FIRE_BURST_LAST_FRAME) * 2;
 }
 
@@ -363,8 +376,7 @@ static s32 func_801A0434(FireBurst *burst) {
 /** @brief The last frame a cue runs; it ends once it is past this. */
 #define FIRE_CUE_LAST_FRAME 21
 
-/** @brief How loud a cue's sound is played. */
-#define FIRE_CUE_SOUND_VOLUME 0x100
+#define FIRE_CUE_SOUND_KEY_ON_MASK 0x100
 
 /** @brief How far the bursts scatter round the target, at most. */
 #define FIRE_CUE_SPREAD_MAX 1000
@@ -388,7 +400,7 @@ static s32 func_801A0434(FireBurst *burst) {
  * @param flame The flame to run.
  * @return 2 once it has run its last frame.
  */
-static s32 func_801A0A70(FireChild *flame) {
+static s32 func_801A0A70(BattleTaskHeader *taskHeader) {
     SVECTOR at;
     FireChild *next;
     FireBurst *burst;
@@ -402,51 +414,49 @@ static s32 func_801A0A70(FireChild *flame) {
     s32 i;
     s16 frame;
 
-    if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
         return 0;
     }
-    if (flame->age == FIRE_CUE_HANDOFF_FRAME) {
+    if (GetFireChild(taskHeader)->age == FIRE_CUE_HANDOFF_FRAME) {
         anims = D_801C2CF4->anims;
-        seat = flame->seat + 1;
+        seat = GetFireChild(taskHeader)->seat + 1;
         if (seat <= anims->unk011) {
             if (anims[seat].unk010 >= 2) {
-                next = func_800B2A84(&D_801C4244, func_801A0A70);
+                next = AllocateAndAppendBattleTask(&D_801C4244, func_801A0A70);
                 next->frame = 0;
                 next->seat = seat;
                 next->age = 0;
             } else {
-                next = func_800B2A84(&D_801C4244, func_801A1340);
+                next = AllocateAndAppendBattleTask(&D_801C4244, func_801A1340);
                 set = D_801C2CF4;
                 next->frame = 0;
                 next->seat = seat;
-                /* The wrap weights the entry offset's last use: unwrapped,
-                 * seat takes s0 and the offset s1. */
                 do {
-                    next->slot = set->anims[seat].parts->unk000;
+                    next->slot = set->anims[seat].parts->primary.slotIndex;
                     next->age = 0;
                 } while (0);
             }
         }
     }
-    flame->age++;
-    if (flame->frame == FIRE_CUE_BURST_FRAME) {
-        for (part = 0; part < D_801C2CF4->anims[flame->seat].unk010; part++) {
-            slot = D_801C2CF4->anims[flame->seat].parts[part].unk000;
-            slots = D_800EF2D0;
-            spread = slots[slot].unk026 * 175 >> 8;
+    GetFireChild(taskHeader)->age++;
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_BURST_FRAME) {
+        for (part = 0; part < D_801C2CF4->anims[((FireChild *)taskHeader)->seat].unk010; part++) {
+            slot = D_801C2CF4->anims[GetFireChild(taskHeader)->seat].parts[part].primary.slotIndex;
+            slots = g_battleEntitySlots;
+            spread = slots[slot].effectSizeFactor * 175 >> 8;
             if (spread > FIRE_CUE_SPREAD_MAX) {
                 spread = FIRE_CUE_SPREAD_MAX;
             }
-            func_800C6DEC(&slots[slot], &at);
+            GetBattleEntityAnchorMidpoint(&slots[slot], &at);
             for (i = 0; i < 1; i++) {
-                burst = func_800B2A84(&D_801C4244, func_801A0434);
+                burst = AllocateAndAppendBattleTask(&D_801C4244, func_801A0434);
                 burst->frame = 0;
                 burst->delay = i * 2 + rand() % 6;
                 burst->pos = at;
                 burst->pos.vx += rand() % spread - (spread >> 1);
                 burst->pos.vy += rand() % spread - (spread >> 1);
                 burst->pos.vz += rand() % spread - (spread >> 1);
-                burst->pos.pad = D_800EF2D0[slot].unk024;
+                burst->pos.pad = g_battleEntitySlots[slot].shadowPlaneY;
                 if (burst->pos.pad - FIRE_BURST_GROUND_GAP < burst->pos.vy) {
                     burst->pos.vy += -FIRE_BURST_LIFT - rand() % 300;
                 }
@@ -454,15 +464,17 @@ static s32 func_801A0A70(FireChild *flame) {
             }
         }
     }
-    if (flame->frame == FIRE_CUE_HIT_FRAME) {
-        func_800C00D8(D_801C2CF4->anims[flame->seat].parts,
-                      D_801C2CF4->anims[flame->seat].unk010);
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_HIT_FRAME) {
+        ApplyBattleTargetEffectResults(
+            D_801C2CF4->anims[GetFireChild(taskHeader)->seat].parts,
+            D_801C2CF4->anims[GetFireChild(taskHeader)->seat].unk010
+        );
     }
-    if (flame->frame == FIRE_CUE_SOUND_FRAME) {
-        func_800C4764(D_801C29D0, FIRE_CUE_SOUND_VOLUME, 0x80);
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_SOUND_FRAME) {
+        QueueBattleBankSoundEffect(D_801C29D0, FIRE_CUE_SOUND_KEY_ON_MASK, BATTLE_SFX_CENTER_PAN);
     }
-    frame = flame->frame + 1;
-    flame->frame = frame;
+    frame = GetFireChild(taskHeader)->frame + 1;
+    GetFireChild(taskHeader)->frame = frame;
     return (frame > FIRE_CUE_LAST_FRAME) * 2;
 }
 
@@ -497,17 +509,17 @@ static void *func_801A0F3C(FireModel *model, u32 *ot, s32 z, void *head) {
     sprite = (BattleSprite *)model->sprites;
     for (i = 0; i < n; i++, sprite++) {
         setlen(prim, 5);
-        setcode(&prim->sprt, (sprite->code & BATTLE_SPRITE_CODE_BLEND) | 0x64);
-        prim->sprt.r0 = prim->sprt.g0 = prim->sprt.b0 = sprite->shade;
-        *(u32 *)&prim->sprt.u0 = *(u32 *)&sprite->u;
+        setcode(&prim->sprt, (sprite->sizeShadeAndCode.fields.code & BATTLE_SPRITE_CODE_BLEND) | 0x64);
+        prim->sprt.r0 = prim->sprt.g0 = prim->sprt.b0 = sprite->sizeShadeAndCode.fields.shade;
+        ((BattleSpriteRectanglePacket *)&prim->sprt)->words.uvClut = sprite->texture.packed;
         setXY0(&prim->sprt, model->x + sprite->x, model->y + sprite->y);
-        w = sprite->w;
-        h = sprite->h;
-        value = sprite->u + w - model->uvInset;
+        w = sprite->sizeShadeAndCode.fields.width;
+        h = sprite->sizeShadeAndCode.fields.height;
+        value = sprite->texture.fields.u + w - model->uvInset;
         if (value >= FIRE_TPAGE_EDGE) {
             w--;
         }
-        value = sprite->v + h - model->uvInset;
+        value = sprite->texture.fields.v + h - model->uvInset;
         if (value >= FIRE_TPAGE_EDGE) {
             h--;
         }
@@ -596,16 +608,16 @@ static s32 func_801A1284(FireTask *task) {
     FireModel *model;
     s16 frame;
 
-    model = func_800B3698(sizeof(FireModel));
+    model = AllocateBattleScratchpad(sizeof(FireModel));
     model->anim = &D_801C2AAC;
     model->frame = 0;
     model->flags = 0;
     at.vx = FIRE_ORIGIN_X;
     at.vy = FIRE_ORIGIN_Y;
     at.vz = 0;
-    D_801D8254 = func_801A110C(model, &at, D_800FA5E8->ot, D_801D8254);
-    func_800B36B8(sizeof(FireModel));
-    if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    D_801D8254 = func_801A110C(model, &at, GetBattleGraphics()->ot, D_801D8254);
+    ReleaseBattleScratchpad(sizeof(FireModel));
+    if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
         return 0;
     }
     frame = task->frame + 1;
@@ -620,7 +632,7 @@ static s32 func_801A1284(FireTask *task) {
  * @param cue The cue to run.
  * @return 2 once it has run its last frame.
  */
-static s32 func_801A1340(FireChild *cue) {
+static s32 func_801A1340(BattleTaskHeader *taskHeader) {
     SVECTOR at;
     FireChild *next;
     FireBurst *burst;
@@ -631,74 +643,72 @@ static s32 func_801A1340(FireChild *cue) {
     s32 seat;
     s32 i;
 
-    if (D_800EEC5C & (BATTLE_STATE_UNK001 | BATTLE_STATE_UNK200)) {
+    if (g_battleStateFlags & (BATTLE_STATE_ANIMATION_PAUSED | BATTLE_STATE_PAUSED_FOR_CD_READ)) {
         return 0;
     }
-    if (cue->age == FIRE_CUE_HANDOFF_FRAME) {
+    if (GetFireChild(taskHeader)->age == FIRE_CUE_HANDOFF_FRAME) {
         anims = D_801C2CF4->anims;
-        seat = cue->seat + 1;
+        seat = GetFireChild(taskHeader)->seat + 1;
         if (seat <= anims->unk011) {
             if (anims[seat].unk010 >= 2) {
-                next = func_800B2A84(&D_801C4244, func_801A0A70);
+                next = AllocateAndAppendBattleTask(&D_801C4244, func_801A0A70);
                 next->frame = 0;
                 next->seat = seat;
                 next->age = 0;
             } else {
-                next = func_800B2A84(&D_801C4244, func_801A1340);
+                next = AllocateAndAppendBattleTask(&D_801C4244, func_801A1340);
                 set = D_801C2CF4;
                 next->frame = 0;
                 next->seat = seat;
-                /* The wrap weights the entry offset's last use: unwrapped,
-                 * seat takes s0 and the offset s1. */
                 do {
-                    next->slot = set->anims[seat].parts->unk000;
+                    next->slot = set->anims[seat].parts->primary.slotIndex;
                     next->age = 0;
                 } while (0);
             }
         }
     }
-    cue->age++;
-    if (D_801C2CD8[cue->slot] == 0) {
-        if (cue->frame == 0) {
+    GetFireChild(taskHeader)->age++;
+    if (D_801C2CD8[GetFireChild(taskHeader)->slot] == 0) {
+        if (GetFireChild(taskHeader)->frame == 0) {
             return 0;
         }
-    } else if (cue->frame == 0) {
-        D_801C2CD8[cue->slot] = 0;
+    } else if (GetFireChild(taskHeader)->frame == 0) {
+        D_801C2CD8[GetFireChild(taskHeader)->slot] = 0;
     }
-    if (cue->frame == FIRE_CUE_BURST_FRAME) {
-        slots = D_800EF2D0;
-        spread = slots[cue->slot].unk026 * 175 >> 8;
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_BURST_FRAME) {
+        slots = g_battleEntitySlots;
+        spread = slots[GetFireChild(taskHeader)->slot].effectSizeFactor * 175 >> 8;
         if (spread > FIRE_CUE_SPREAD_MAX) {
             spread = FIRE_CUE_SPREAD_MAX;
         }
-        func_800C6DEC(&slots[cue->slot], &at);
+        GetBattleEntityAnchorMidpoint(&slots[GetFireChild(taskHeader)->slot], &at);
         for (i = 0; i < 4; i++) {
-            burst = func_800B2A84(&D_801C4244, func_801A0434);
+            burst = AllocateAndAppendBattleTask(&D_801C4244, func_801A0434);
             burst->frame = 0;
             burst->delay = i * 2 + rand() % 6;
             burst->pos = at;
             burst->pos.vx += rand() % spread - (spread >> 1);
             burst->pos.vy += rand() % spread - (spread >> 1);
             burst->pos.vz += rand() % spread - (spread >> 1);
-            burst->pos.pad = D_800EF2D0[cue->slot].unk024;
+            burst->pos.pad = g_battleEntitySlots[GetFireChild(taskHeader)->slot].shadowPlaneY;
             if (burst->pos.pad - FIRE_BURST_GROUND_GAP < burst->pos.vy) {
                 burst->pos.vy += -FIRE_BURST_LIFT - rand() % 300;
             }
             burst->scale = rand() % 1536 + FIRE_BURST_SCALE_MIN;
         }
     }
-    if (cue->frame == FIRE_CUE_HIT_FRAME) {
-        func_800BFE1C(D_801C2CF4->anims[cue->seat].parts);
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_HIT_FRAME) {
+        ApplyBattleTargetEffectResult(D_801C2CF4->anims[GetFireChild(taskHeader)->seat].parts);
     }
-    if (cue->frame == FIRE_CUE_SOUND_FRAME) {
-        func_800C6DEC(&D_800EF2D0[cue->slot], &at);
-        func_800C4784(D_801C29D0, FIRE_CUE_SOUND_VOLUME, &at);
+    if (GetFireChild(taskHeader)->frame == FIRE_CUE_SOUND_FRAME) {
+        GetBattleEntityAnchorMidpoint(&g_battleEntitySlots[GetFireChild(taskHeader)->slot], &at);
+        QueueBattleBankSoundEffectAtPosition(D_801C29D0, FIRE_CUE_SOUND_KEY_ON_MASK, &at);
     }
-    cue->frame++;
-    if (cue->frame <= FIRE_CUE_LAST_FRAME) {
+    GetFireChild(taskHeader)->frame++;
+    if (GetFireChild(taskHeader)->frame <= FIRE_CUE_LAST_FRAME) {
         return 0;
     }
-    D_801C2CD8[cue->slot] = 1;
+    D_801C2CD8[GetFireChild(taskHeader)->slot] = 1;
     return 2;
 }
 
@@ -708,12 +718,12 @@ static s32 func_801A1340(FireChild *cue) {
  * @param task The effect's frame task.
  * @return 2 once its children have drained.
  */
-static s32 func_801A1810(FireTask *task) {
+static s32 func_801A1810(BattleTaskHeader *taskHeader) {
     s32 done;
 
-    D_801D8254 = (task->frame & FIRE_FRAME_ODD) ? D_801C4254 + FIRE_HALF
+    D_801D8254 = (((FireTask *)taskHeader)->frame & FIRE_FRAME_ODD) ? D_801C4254 + FIRE_HALF
                                                 : D_801C4254;
-    done = (func_800B2B68(&D_801C4244) == 0) * 2;
-    task->frame++;
+    done = (ProcessBattleTaskPool(&D_801C4244) == 0) * 2;
+    ((FireTask *)taskHeader)->frame++;
     return done;
 }

@@ -21,16 +21,16 @@ void func_801A4FE0(EffectEntity *entity, BattleSpriteAnim *anim,
     m.t[0] = entity->pos.vx;
     m.t[1] = 0;
     m.t[2] = entity->pos.vz;
-    CompMatrix(&D_800F02C8, &m, &m);
+    CompMatrix(&g_battleCameraMatrix, &m, &m);
     SetRotMatrix(&m);
     SetTransMatrix(&m);
-    prim = func_800B3698(sizeof(BattleSpritePrim));
+    prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
     prim->anim = anim;
     prim->frame = entity->unk050;
     prim->flags = BATTLE_SPRITE_FLAG_COLOUR;
-    prim->colour = *colour;
-    g_effectPrimCursor = func_800C9E10(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
-    func_800B36B8(sizeof(BattleSpritePrim));
+    prim->colour.channels = *colour;
+    g_effectPrimCursor = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
+    ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
 }
 
 /** @brief As @ref func_801A4FE0, rolled by @p angle and scaled by @p scale. */
@@ -53,14 +53,14 @@ void func_801A50D4(EffectEntity *entity, BattleSpriteAnim *anim,
     m.t[0] = entity->pos.vx;
     m.t[1] = 0;
     m.t[2] = entity->pos.vz;
-    CompMatrix(&D_800F02C8, &m, &m);
+    CompMatrix(&g_battleCameraMatrix, &m, &m);
     SetRotMatrix(&m);
     SetTransMatrix(&m);
-    prim = func_800B3698(sizeof(BattleSpritePrim));
+    prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
     prim->anim = anim;
     prim->frame = entity->unk050;
     prim->flags = BATTLE_SPRITE_FLAG_COLOUR;
-    prim->colour = *colour;
-    g_effectPrimCursor = func_800C9E10(prim, D_800FA5E8->ot, 2, g_effectPrimCursor);
-    func_800B36B8(sizeof(BattleSpritePrim));
+    prim->colour.channels = *colour;
+    g_effectPrimCursor = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, g_effectPrimCursor);
+    ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
 }

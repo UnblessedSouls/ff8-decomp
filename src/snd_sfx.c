@@ -28,7 +28,7 @@ void sendSpuCommand(s32 idx) {
  * @brief Play a sound effect from the battle SFX table.
  *
  * Looks up a sound ID from g_battleSfxTable and plays it via sndPlaySfx
- * with default volume (0x80) and pan (0x7F).
+ * with center pan (0x80) and full volume (0x7F).
  *
  * @param idx Index into the g_battleSfxTable sound table.
  */

@@ -3,98 +3,78 @@
 #include "game.h"
 #include "battle/bc_object8.h"
 
-// returns 1-A as a string value
-u8 func_800B00E8(s32 arg0) {
-    switch (arg0) {
+/**
+ * @file bc_object8.c
+ * @brief Composes encoded battle message text.
+ *
+ * Converts digits to text codes and copies or joins strings with optional separators.
+ */
+
+u8 EncodeBattleMessageDigit(s32 digit) {
+    switch (digit) {
         case 0:
-            return getMenuString(0xB)[1];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[1];
 
         case 1:
-            return getMenuString(0xB)[2];
-            
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[2];
+
         case 2:
-            return getMenuString(0xB)[3];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[3];
 
         case 3:
-            return getMenuString(0xB)[4];
-            
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[4];
+
         case 4:
-            return getMenuString(0xB)[5];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[5];
 
         case 5:
-            return getMenuString(0xB)[6];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[6];
 
         case 6:
-            return getMenuString(0xB)[7];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[7];
 
         case 7:
-            return getMenuString(0xB)[8];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[8];
 
         case 8:
-            return getMenuString(0xB)[9];
-            
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[9];
+
         case 9:
-            return getMenuString(0xB)[10];
+            return getMenuString(BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS)[10];
     }
 }
 
 
 /**
- * @brief Copy a null-terminated string from src to dst.
+ * @brief Copy a null-terminated battle string.
  *
- * @param dst Destination buffer.
- * @param src Source string.
+ * @param destination Destination buffer.
+ * @param source Source string.
  */
-void func_800B01E8(u8 *dst, u8 *src) {
-    u8 ch;
+void CopyBattleText(u8 *destination, const u8 *source) {
+    u8 textByte;
     do {
-        ch = *src++;
-        *dst++ = ch;
-    } while (ch != 0);
+        textByte = *source++;
+        *destination++ = textByte;
+    } while (textByte != 0);
 }
 
-/**
- * @brief Copy string with optional terminator replacement.
- *
- * Copies bytes from src to dst until a null byte is found, counting
- * the number of non-null bytes copied (added to initial len). After
- * copying, if the terminator byte (masked to 8 bits) equals 7, returns
- * the length. Otherwise, overwrites the null with the terminator byte
- * and returns length + 1.
- *
- * @param a0 Destination buffer.
- * @param a1 Source buffer (as integer).
- * @param a2 Initial length counter.
- * @param a3 Terminator byte (only low 8 bits used).
- * @return Final length of written data.
- */
-s32 func_800B0204(u8* arg0, u8* arg1, s32 arg2, u8 arg3) {
-    while (*arg0++ = *arg1++) {
-        arg2++;
+s32 CopyBattleTextWithSeparator(u8 *destination, const u8 *source, s32 writtenLength, u8 separator) {
+    while ((*destination++ = *source++) != 0) {
+        writtenLength++;
     }
-    
-    if (arg3 == 7) {
-       return arg2;
+
+    if (separator == BATTLE_TEXT_NO_SEPARATOR) {
+        return writtenLength;
     }
-    
-    *(arg0 - 1) = arg3;
-    return arg2 + 1;
+
+    *--destination = separator;
+    return writtenLength + 1;
 }
 
-/**
- * @brief Build a string in D_800EEBE8 from two parts using func_800B0204.
- *
- * Writes the first part with a1 as length byte, then appends the
- * second part starting at the returned offset.
- *
- * @param a0 First part data.
- * @param a1 Length/type byte for first part (masked to 8 bits).
- * @param a2 Second part data.
- * @return Pointer to D_800EEBE8 buffer.
- */
-u8* func_800B0248(u8* a0, u8 a1, u8* a2) {
-    u8 *buf = D_800EEBE8;
-    s32 offset = func_800B0204(buf, a0, 0, a1);
-    func_800B0204(buf + offset, a2, offset, 0);
-    return buf;
+u8 *ComposeBattleMessageText(const u8 *firstPart, u8 separator, const u8 *secondPart) {
+    u8 *textBuffer = g_battleMessageComposeBuffer;
+    s32 firstPartLength = CopyBattleTextWithSeparator(textBuffer, firstPart, 0, separator);
+    CopyBattleTextWithSeparator(&textBuffer[firstPartLength], secondPart, firstPartLength, 0);
+    return textBuffer;
 }

@@ -15,6 +15,7 @@ s32 addItemToInventory(s32 itemId, s32 amount);
 void addCharMaxHp(s32 partyIdx, s32 amount);
 s32 hasJunctionedAbility(s32 partySlot, s32 abilityId);
 
+u8 *resolveKernelPtr(u16 offset, s32 tableBase);
 u8 *getBattleCommandName(s32 id);
 
 /** @brief Look up entry @p stringId of the kernel's misc text table. */
@@ -22,6 +23,7 @@ u8 *getMenuString(s32 stringId);
 
 /** @brief Name of battle party member @p entityIdx (Squall's and Rinoa's are the player's). */
 u8 *getBattleCharName(s32 entityIdx);
+u8 *getBokoName(void);
 u8 *getCharName(CharacterId charId);
 
 /** @brief Look up the description of magic spell @p spellId. */
@@ -31,12 +33,15 @@ u8 *getSpellDesc(s32 spellId);
 u8 *getItemName(s32 itemId);
 u8 *getItemDesc(s32 itemId);
 
+u8 *getRinoaLimitBreak1Name(s32 id);
 u8 *getRinoaLimitBreak2Name(s32 id);
 u8 *getDuelName(s32 id);
 u8 *getShotName(s32 id);
 u8 *getRenzokukenFinisherName(s32 id);
 u8 *getBlueMagicName(s32 id);
 u8 *getTempLimitBreakName(s32 id);
+u8 *getBlueMagicDesc(s32 id);
+u8 *getTempLimitBreakDesc(s32 id);
 
 u8 *getAbilityName(s32 abilityId);
 u8 *getMagicNamePtr(s32 magicId);
@@ -46,5 +51,6 @@ u8 *getBattleCommandDesc(s32 id);
 
 /** @brief Zero @p count 16-byte units starting at @p ptr. */
 void memzero16(s32 *ptr, s32 count);
+void memcopy(u8 *source, u8 *destination, s32 byteCount);
 
 #endif /* GAME_H */

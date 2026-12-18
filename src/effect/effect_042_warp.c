@@ -94,7 +94,7 @@ static void func_801A990C(EffectMesh *mesh, u32 *ot, s32 otShift,
     vbuf = render->part->vertices;
     count = *parts++;
     slot = render->slot;
-    s = func_800B3698(sizeof(ShootWarpScratch));
+    s = AllocateBattleScratchpad(sizeof(ShootWarpScratch));
 
     s->warpWeight = render->blend;
     s->keepWeight = ONE - s->warpWeight;
@@ -102,8 +102,8 @@ static void func_801A990C(EffectMesh *mesh, u32 *ot, s32 otShift,
     s->radiusX = render->radiusX;
     s->radiusY = render->radiusY;
     s->radiusZ = render->radiusZ;
-    s->visible = slot->unk07C;
-    s->triColour = slot->unk028 & EFFECT_PRIM_RGB;
+    s->visible = slot->visibleModelPartsMask;
+    s->triColour = slot->modelColorCode.packed & EFFECT_PRIM_RGB;
     s->quadColour = s->triColour | EFFECT_PRIM_CODE(0x2C);
     s->triColour |= EFFECT_PRIM_CODE(0x24);
     s->rotation = render->rotation;
@@ -270,7 +270,7 @@ static void func_801A990C(EffectMesh *mesh, u32 *ot, s32 otShift,
         ft3 = (POLY_FT3 *)ft4;
     }
     *render->prims = ft3;
-    func_800B36B8(sizeof(ShootWarpScratch));
+    ReleaseBattleScratchpad(sizeof(ShootWarpScratch));
 }
 
 INCLUDE_ASM("asm/ovl/effect_042/nonmatchings/effect_042_warp", func_801AA420);

@@ -25,11 +25,11 @@ extern BattleSpriteAnim D_801C24CC;
 extern BattleSpriteAnim D_801C2678;
 
 /** @brief Pool the effect's children run in, and its storage. */
-extern s32 D_801C4244;
+extern struct BattleTaskPool D_801C4244;
 extern s32 D_801C2D24;
 
 /** @brief Pool the effect's frame task runs in, and its storage. */
-extern s32 D_801C2D14;
+extern struct BattleTaskPool D_801C2D14;
 extern s32 D_801C2D04;
 
 /** @brief The animation set the effect was started with. */

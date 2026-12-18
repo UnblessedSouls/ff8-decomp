@@ -19,8 +19,6 @@
 
 #define OVERLAY_PTR ((void *)OVERLAY_ADDR)
 
-u8 *resolveKernelPtr(u16 a0, s32 a1);
-
 extern u8 D_800762C8[];
 extern u8 D_80052898[];
 extern u16 g_bossBattleScenes[]; /**< Battle scene IDs of the boss battles, ended by 0xFFFF. */
@@ -638,7 +636,7 @@ void RunBattleModes(void) {
             memzero16(OVERLAY_PTR, 0xA400);
             cdReadSync(D_800974C8[0].sector, D_800974C8[0].size, OVERLAY_PTR, NULL);
             FlushInstructionCache();
-            func_80099D30();
+            RunBattleLoop();
             break;
         case GAME_MODE_CARD:
             g_renderMode = RENDER_IDLE;

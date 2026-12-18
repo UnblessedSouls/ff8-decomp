@@ -211,7 +211,7 @@ extern TripleTriadCardObject g_tripleTriadCardHands[10];
 
 /** @brief The two players' 5-card hands as raw card ids (match-state region @ 0x801A2C40). */
 extern u8 D_801A2C48[2][5];
-/* func_80023D04 / modifyItemQuantity prototypes live in item.h (their owner). */
+/* NextSharedRandom15Bit / modifyItemQuantity prototypes live in item.h (their owner). */
 
 /**
  * @brief One slot of a player's working hand for the AI search (8 bytes).

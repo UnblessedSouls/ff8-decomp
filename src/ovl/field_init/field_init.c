@@ -60,9 +60,9 @@ void loadKernel(void) {
     s32 i;
 
     g_battleConfig.battleSceneId = 0;
-    g_battleConfig.unk2 = 0;
+    g_battleConfig.battleFlags = 0;
     g_battleConfig.sealedAbilities = 0;
-    D_8005F170 = 0;
+    g_debugMenuEntered = 0;
 
     for (i = 0; i < 3; i++) {
         g_battleConfig.obtainedGf[i] = GF_NONE;

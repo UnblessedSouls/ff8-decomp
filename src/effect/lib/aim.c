@@ -9,7 +9,7 @@
 
 /** @brief Build a matrix in @p m that aims along @p dir with @p up as the roll. */
 void effectMatrixAim(MATRIX *m, SVECTOR *dir, SVECTOR *up) {
-    MATRIX *basis = func_800B3698(sizeof(MATRIX));
+    MATRIX *basis = AllocateBattleScratchpad(sizeof(MATRIX));
     SVECTOR *row1 = (SVECTOR *)basis->m[1];
     SVECTOR *row2 = (SVECTOR *)basis->m[2];
 
@@ -27,7 +27,7 @@ void effectMatrixAim(MATRIX *m, SVECTOR *dir, SVECTOR *up) {
     gte_stsv(basis->m[0]);
     MatrixNormal_2(basis, basis);
     TransposeMatrix(basis, m);
-    func_800B36B8(sizeof(MATRIX));
+    ReleaseBattleScratchpad(sizeof(MATRIX));
 }
 
 /** @brief Aim @p m along the vector from @p from to @p to, Y up. */

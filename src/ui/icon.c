@@ -3,9 +3,25 @@
 #include "battle_anim.h"
 #include "ui/icon.h"
 
+enum {
+    ICON_CELL_COUNT_SHIFT = 16,
+    ICON_CELL_OFFSET_MASK = 0xFFFF,
+    ICON_PACKET_WORD_COUNT = 5
+};
+
 /* --- Private functions --- */
 
 static void setNextPageMarkerColor(s32 r, s32 g, s32 b);
+
+typedef struct {
+    unsigned addr : 24;
+    unsigned len : 8;
+    u32 drawMode;
+    u32 color;
+    s16 x0, y0;
+    u32 uvClut;
+    u32 widthHeight;
+} IconSpritePacket;
 
 /**
  * @brief Draw one icon of @c g_iconTable as a run of sprites.
@@ -18,10 +34,9 @@ static void setNextPageMarkerColor(s32 r, s32 g, s32 b);
  * forced to a SPRT code; width/height are copied and the cell's signed offsets
  * are added to (@p x, @p y).
  *
- * @note The emitter of drawTextIcon (text.c) with drawNextPageMarker's colour
- * masking and the same @c (u8) narrowing of the blend rate. @c p is taken from
- * @p head only after the icon-count check: set before it, the table address
- * gets a register of its own instead of the cell cursor's.
+ * @note The cell-list offset is read from the icon data descriptor, not
+ * calculated from a struct field offset. The one-statement UV/CLUT block
+ * keeps the packed write in its original place in the instruction stream.
  *
  * @param ot Ordering-table slot the sprites are linked into.
  * @param head First free packet.
@@ -31,10 +46,10 @@ static void setNextPageMarkerColor(s32 r, s32 g, s32 b);
  * @param color Colour word the cells are tinted with.
  * @return The first free packet after the ones written.
  */
-void *drawIcon(void *ot, void *head, s32 idx, s32 x, s32 y, s32 color) {
+u8 *DrawIcon(P_TAG *ot, u8 *head, s32 idx, s32 x, s32 y, s32 color) {
     IconTable *table;
     IconCell *cell;
-    TSPRT *p;
+    IconSpritePacket *p;
     u32 word;
     s32 tpage;
     u32 val;
@@ -45,17 +60,17 @@ void *drawIcon(void *ot, void *head, s32 idx, s32 x, s32 y, s32 color) {
     if (idx >= table->iconCount) {
         return head;
     }
-    p = head;
+    p = (IconSpritePacket *)head;
     word = table->descriptors[idx];
-    n = word >> 16;
-    word &= 0xFFFF;
+    n = word >> ICON_CELL_COUNT_SHIFT;
+    word &= ICON_CELL_OFFSET_MASK;
     cell = (IconCell *)((u8 *)cell + word);
 
     for (; n > 0; p++, cell++, n--) {
         word = cell->texInfo;
         val = word & ICON_UVCLUT_MASK;
         val += getClut(ICON_CLUT_X, ICON_CLUT_Y) << 16;
-        setIconUVClut(p, val);
+        do { p->uvClut = val; } while (0);
 
         val = (word >> ICON_ABR_SHIFT) & ICON_ABR_MASK;
         val = (u8)getTPage(0, val, 0, 0);
@@ -66,22 +81,23 @@ void *drawIcon(void *ot, void *head, s32 idx, s32 x, s32 y, s32 color) {
         val &= SPRT_CODE_ABE;
         val <<= SPRT_CODE_SHIFT;
         val |= color;
-        setTSprt(p, 1, 0, tpage);
+        p->len = ICON_PACKET_WORD_COUNT;
+        p->drawMode = getDrawTPage(1, 0, tpage);
         val &= SPRT_RGB_MASK;
         val |= SPRT_CODE;
-        setIconRGBC(p, val);
+        p->color = val;
 
         word = cell->metrics;
         val = word & ICON_WH_MASK;
-        setIconWH(p, val);
-        val = (s8)(word >> 24); /* signed Y offset, byte 3 */
+        p->widthHeight = val;
+        val = (s8)(word >> 24);
         word <<= 16;
-        word = (s8)(word >> 24); /* signed X offset, byte 1 */
+        word = (s8)(word >> 24);
         setXY0(p, x + word, y + val);
 
         addPrimFast(ot, p);
     }
-    return p;
+    return (u8 *)p;
 }
 
 

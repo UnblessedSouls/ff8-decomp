@@ -14,7 +14,7 @@
 extern u8 *D_801E2300;
 
 /**
- * @brief Value the script feeds to @c D_800F02C2, one entry per frame.
+ * @brief Value the script feeds to @c g_battleCameraTranslationOffset.vy, one entry per frame.
  *
  * Ends with @ref EFFECT_TABLE_END rather than carrying a length.
  */
@@ -30,10 +30,10 @@ extern EffectTintStep D_801A9E04[];
 extern EffectPoseTables D_801B2DE0;
 
 /** @brief Task pools the script's children run in, and their storage. */
-extern s32 D_801E2EB0;
-extern s32 D_801E3020;
-extern s32 D_801E30F0;
-extern s32 D_801E2590;
+extern struct BattleTaskPool D_801E2EB0;
+extern struct BattleTaskPool D_801E3020;
+extern struct BattleTaskPool D_801E30F0;
+extern struct BattleTaskPool D_801E2590;
 extern s32 D_801E2DE0;
 extern s32 D_801E2EC0;
 extern s32 D_801E3030;
@@ -81,6 +81,6 @@ extern void *D_801E2DC4;
 /**
  * @brief Run one frame of the effect: its opcode, then every task pool it owns.
  */
-s32 func_801A9B64(EffectEntity *entity);
+s32 func_801A9B64(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_036_H */

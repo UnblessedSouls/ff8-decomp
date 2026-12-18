@@ -101,9 +101,6 @@ typedef struct {
 /** @brief The message windows: @c g_engine.dialogs under a symbol of its own. */
 extern DialogSystem g_dialogs;
 
-/** @brief The font's width table: one nibble per character, the even one in the low nibble. */
-extern u8 D_800834D8[0x1C4];
-
 extern void setDialogTextOrigin(s32 idx, s32 x, s32 y);
 extern void setDialogChoices(s32 idx, s32 first, s32 last, s32 cancel);
 extern void setDialogChoiceCursor(s32 idx, s32 val);

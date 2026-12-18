@@ -294,10 +294,10 @@ void func_80099C84(void) {
  * @brief Kick off the SFX for @c D_800C4FD8[idx] and mark it active.
  *
  * Dispatches on the entry's @c bankHandle:
- *  - non-zero: @c sndPlayBankSfx(bankHandle, @c field04, @c field08,
- *    @c field0C).
- *  - zero:     @c sndPlaySfx(field10, @c field04, @c field08,
- *    @c field0C).
+ *  - non-zero: @c sndPlayBankSfx(bankHandle, @c field04, @c sfxPan,
+ *    @c sfxVolume).
+ *  - zero:     @c sndPlaySfx(field10, @c field04, @c sfxPan,
+ *    @c sfxVolume).
  *
  * Then sets @c field12 = @c 1 to mark the entry as running.
  *
@@ -307,13 +307,13 @@ void func_80099EDC(s32 idx) {
     if (D_800C4FD8[idx].bankHandle != 0) {
         sndPlayBankSfx(D_800C4FD8[idx].bankHandle,
                        D_800C4FD8[idx].field04,
-                       D_800C4FD8[idx].field08,
-                       D_800C4FD8[idx].field0C);
+                       D_800C4FD8[idx].sfxPan,
+                       D_800C4FD8[idx].sfxVolume);
     } else {
         sndPlaySfx(D_800C4FD8[idx].field10,
                    D_800C4FD8[idx].field04,
-                   D_800C4FD8[idx].field08,
-                   D_800C4FD8[idx].field0C);
+                   D_800C4FD8[idx].sfxPan,
+                   D_800C4FD8[idx].sfxVolume);
     }
     D_800C4FD8[idx].field12 = 1;
 }
@@ -736,9 +736,9 @@ s32 func_8009AEE4(s32 mode) {
             sndResetState();
             bankSel = g_fieldVars->soundBankSelector == 0;
             if (bankSel == 0) {
-                src = D_8005F388;
+                src = g_soundSequenceBankBufferA;
             } else {
-                src = D_80063388;
+                src = g_soundSequenceBankBufferB;
             }
             start = ((s32 *)blob)[0];
             end = ((s32 *)blob)[1];
@@ -1127,7 +1127,7 @@ void func_8009B954(s32 x, s32 y, s32 isInitializing) {
             }
             D_800C4DA4 = ny;
         }
-        drawIcon(&D_800D244C->primList[1], prim, ICON_CHOICE_CURSOR,
+        DrawIcon((P_TAG *)&D_800D244C->primList[1], prim, ICON_CHOICE_CURSOR,
                 D_800C4DA0 * 2 + x - 24,
                 D_800C4DA4 * 2 + y - 2, 0x74808080);
     }

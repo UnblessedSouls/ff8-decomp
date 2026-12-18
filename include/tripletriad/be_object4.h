@@ -15,8 +15,8 @@
    flushTriadSfxQueue drains them to sndPlaySfx once per frame. */
 typedef struct {
     u8  active;   /**< 0x0 — 1 when this slot holds a queued effect. */
-    u8  volume;   /**< 0x1 — sndPlaySfx volume. */
-    u8  pan;      /**< 0x2 — sndPlaySfx pan. */
+    u8  pan;      /**< 0x1 — sndPlaySfx pan. */
+    u8  volume;   /**< 0x2 — sndPlaySfx volume. */
     u8  sfxId;    /**< 0x3 — sndPlaySfx sound id. */
     u32 param;    /**< 0x4 — sndPlaySfx addr; also the per-effect voice-channel
                        mask used to drop overlapping requests. */
@@ -153,10 +153,10 @@ typedef struct {
 
 /** @brief Render context for @c func_800A4250 (fields named by offset — role inferred). */
 typedef struct {
-    /* 0x00 */ s16 unk00;     /**< Forwarded (−0x13) as @c drawIcon's @c x. */
+    /* 0x00 */ s16 unk00;     /**< Forwarded (−0x13) as @c DrawIcon's @c x. */
     /* 0x02 */ s16 unk02;     /**< Base for the @c w arg (+0xB, then +column*13). */
     /* 0x04 */ u8  pad04[0xC];
-    /* 0x10 */ s32 unk10;     /**< Forwarded as @c drawIcon's @c color. */
+    /* 0x10 */ s32 unk10;     /**< Forwarded as @c DrawIcon's @c color. */
 } func_800A4250_arg2;
 
 /* ───────────────────── be_object4-internal externs ───────────────────── */

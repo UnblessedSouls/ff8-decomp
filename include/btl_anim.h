@@ -9,11 +9,14 @@ struct DIRENTRY;
 /* Battle display-list render helpers (btl_anim.c). */
 
 /* Public prototypes */
+void swapDisplayList(void);
 extern void initBattleDisplay(void);
 extern void InitUserInterface(u8 *vramBase, s32 vramSize);
+extern void renderDisplay(s32 frameCount);
 extern void renderAndUpdateDisplay(s32 frameCount); /**< Advance and render the battle display list. */
 extern s32  renderBattleDisplayList(s32 *colorTag); /**< Walk the ordering table and emit its primitives. */
 extern u8  *emitDrawEnvPackets(P_TAG *ot, u8 *pkt); /**< Emit SetDrawArea/SetDrawOffset packets, link into OT. */
+extern s32 addPrimitive(s32 *primitiveTag);
 extern void *getDisplayListHead(void);              /**< Next free packet in the active display-list buffer. */
 extern void copyDisplayRect(RECT *dst); /**< Copy the active draw environment's clip rect to @p dst. */
 extern void copyString(u8 *dst, u8 *src);

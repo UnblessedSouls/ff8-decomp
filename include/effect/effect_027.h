@@ -19,9 +19,9 @@ extern u8 D_801A9C5C[];
 extern EffectPoseTables D_801D4314;
 
 /** @brief Task pools the script's children run in, and their storage. */
-extern s32 D_801D4174;
-extern s32 D_801D42E4;
-extern s32 D_801D3854;
+extern struct BattleTaskPool D_801D4174;
+extern struct BattleTaskPool D_801D42E4;
+extern struct BattleTaskPool D_801D3854;
 extern s32 D_801D40A4;
 extern s32 D_801D4184;
 extern s32 D_801D3884;
@@ -63,6 +63,6 @@ extern u8 D_801AA794;
 /**
  * @brief Run one frame of the effect: its opcode, then every task pool it owns.
  */
-s32 func_801A99C8(EffectEntity *entity);
+s32 func_801A99C8(BattleTaskHeader *taskHeader);
 
 #endif /* EFFECT_EFFECT_027_H */

@@ -1,171 +1,159 @@
 #ifndef BC_OBJECT3_H
 #define BC_OBJECT3_H
 
+void ClearBattlePartyTurnReadiness(s32);
 
-void func_800A18E0(s32);
+void ResetBattlePartyTurnAndAtb(s32);
 
-void func_800A1940(s32);
+void UpdateBattleGfSummonForStatus(s32, u16, s32);
 
-void func_800A19BC(s32, u16, s32);
+void ApplyBattlePartyMemberStatusChanges(s32, u16, s32);
 
-void func_800A1AB8(s32, u16, s32);
+void ResetBattleEntityAtbAndQueuedActions(s32);
 
-void func_800A1C98(s32);
+void ClearBattleSlotIfKoOrEjected(s32);
 
-void func_800A1CFC(s32);
+void ApplyBattleSummonHpDamage(s32, s32, s32, BattleCharData*, s32);
 
-void func_800A1D78(s32, s32, s32, BattleCharData*, s32);
+void ApplyBattlePartyHpChange(s32, s32, s32, BattleCharData*, s32);
 
-void func_800A1DA0(s32, s32, s32, BattleCharData*, s32);
+void ApplyBattlePartyHpResult(s32, s32, u16, s32, s32);
 
-void func_800A1E04(s32, s32, u16, s32, s32);
+void CommitBattleTargetHpAndStatus(s32, s32, s32, u16, s32, s32);
 
-void func_800A1EC8(s32, s32, s32, u16, s32, s32);
+struct BattleTargetEffectResult;
+void CommitBattleActionTargetResults(struct BattleTargetEffectResult *targetResult);
 
-void func_800A1F74(SubEntry*);
+void RecordBattlePartyKillAndKoCounts(s32, s32, s32);
 
-void func_800A2008(s32, s32, s32);
+s32 CalculateBattleStatusCrisisWeight(s32 partySlotIndex);
 
-s32 func_800A20AC(s32);
+s32 CountKnockedOutBattlePartyMembers(void);
 
-s32 func_800A2150(void);
+s32 RollBattlePartyCrisisLevel(s32);
 
-s32 func_800A21B0(s32);
+s32 RollBattleRenzokukenFinisherChance(s32);
 
-s32 func_800A2310(s32);
+void RefreshBattlePartyLimitBreakAvailability(s32);
 
-void func_800A2360(s32);
+void RefreshBattleHpThresholdFlags(s32 entitySlotIndex, s32 currentHp, u16* persistentStatus);
 
-void func_800A240C(s32, s32, u16*);
+void UpdateBattleKoOrHpThresholdFlags(s32 entitySlotIndex, s32 currentHp, u16* persistentStatus);
 
-void func_800A2480(s32, s32, u16*);
+void ClearBattlePetrifyConflictingStatuses(s32 entitySlotIndex);
 
-void func_800A2520(s32);
+void ClearBattleInvincibilityConflictingStatuses(s32 entitySlotIndex);
 
-void func_800A2548(s32);
+void ClearBattleStatusesOnDefeat(s32 entitySlotIndex);
 
-void func_800A2570(s32);
+void SetBattleEnemyDeathEffectFlag(s32 targetSlotIndex);
 
-void func_800A2598(s32, s8);
+void ApplyBattleTargetHpAndStatusResult(
+    s32 targetSlotIndex, s32 hpAmount, u8 *outcomeFlags, u8 *effectFlags,
+    s32 attackerSlotIndex, s8 *hitAnimationId, u16 *appliedPersistentStatus,
+    s32 *appliedBattleStatus, s32 isSecondaryResult
+);
 
-void func_800A2638(s32, s32, s32, s32);
+s32 ResolveBattleBokoAttack(u16* abilityId);
 
-void func_800A26A0(s32);
+s32 PrepareBattleMiniMogDance(void);
 
-void func_800A2724(s32, s32, u8*, u8*, s32, s8*, u16*, s32*, s32);
+u8 GetDuelStartSequenceIndex(s32 actorSlotIndex);
 
-s32 func_800A2CE4(s16*);
+u16 RollBattleRenzokukenEffectId(BattleEntityData* enemyData, s32 actorSlotIndex);
 
-s32 func_800A2D24(void);
+s32 SelectAvailableBattleLimitBreakIndex(s32 level, s32 availableMask);
 
-u8 func_800A2E04(s32);
+s32 HasBattleMagicForCast(s32 actorSlotIndex, s32 magicId);
 
-u16 func_800A2E48(BattleEntityData*, s32);
+void StartIrvineShotForCurrentActor(void);
 
-s32 func_800A2EB8(s32, s32);
+void StartDuelForCurrentActor(void);
 
-s32 func_800A2EF8(s32, s32);
+void RefreshCurrentDuelMoveChoices(void);
 
-void func_800A2F54(void);
+void SetBattleQueuedFollowUpAction(s32 actorSlotIndex, s32 commandId, s32 abilityId, s32 secondaryAbilityId, s32 targetMask);
 
-void func_800A2FC8(void);
+s32 IsBattleEnemyDrawOption(s32 enemyEntitySlotIndex, s32 magicOrGfId);
 
-void func_800A302C(void);
+void ResetBattleActionQueueIndices(void);
 
-void func_800A3054(s32, s32, s32, s32, s32);
+/* The action queue supplies an unused trailing word at one retail call site. */
+s32 PrepareBattleAction(s32 actorSlotIndex, u8 commandId, u16 abilityId, u8 secondaryAbilityId,
+                        u8 commandParameter, u16 targetMask, u8 animationSequenceId, ...);
 
-s32 func_800A3094(s32, s32);
+void SetBattleActionFailure(u8*, u8*, u16*, u16*);
 
-void func_800A30E4(void);
+void SetBattleActionFailureWithMessage(s32, u8*, u8*, u16*, u16*);
 
-s32 func_800A30F8(s32, u8, u16, u8, u8, u16, u8);
+void SetPendingBattleActionMessage(u8*);
 
-void func_800A42B4(s8*, s8*, s16*, s16*);
+void SetPendingBattleActionMessageById(s32);
 
-void func_800A42DC(s32, u8*, u8*, u16*, u16*);
+void CancelBattleGfSummon(s32 partySlotIndex);
 
-void func_800A4320(u8*);
+void FinishBattleGfSummonCountdown(u32 partySlotIndex, s32 unusedGfAbilityId, TaskEntry *task, BattleCharData *character);
 
-void func_800A432C(s32);
+void UpdateBattleGfSummonCountdownTask(s32 taskSlotIndex);
 
-void func_800A43C0(s32);
+void StartBattleGfSummonCountdown(s16 summonDelay, s32 partySlotIndex, s32 commandId, s32 gfAbilityId, s32 requestedTargetMask);
 
-void func_800A4434(u32, s32, TaskEntry*, BattleCharData*);
+u16 SelectRandomBattleTargetOnMaskedSide(u16 sideTargetMask);
 
-void func_800A44FC(s32);
+s32 CountBattleHitsForTarget(u32 targetSlotIndex, s32 hitCount);
 
-void func_800A4618(s16, s32, s32, s32, s32);
+void InitializeBattleRemainingHitCounts(s32 hitCount);
 
-u16 func_800A475C(u16);
+void UnpackBattleActionTargetMask(u16 packedTargetMask);
 
-s32 func_800A4798(u32, s32);
+void BuildBattleActionHitTargetMasks(u16 packedTargetMask, s32 hitCount);
 
-void func_800A47E4(s32);
+void ProcessBattleActionHitTargets(u16 packedTargetMask);
 
-s32 func_800A4844(s32);
+void FinalizeBattleActionTargetResultCount(s32 targetResultCount);
 
-s32 func_800A4898(s32);
+u16 BuildBattleTargetGroupMask(u16 requestedTargetMask, u32 includeKnockedOutParty);
 
-s32 func_800A493C(s32);
+u16 FilterOrReplaceBattleTargetMask(u16 requestedTargetMask, u32 includeKnockedOutParty);
 
-u16 func_800A4A74(s32, u16);
+u16 FindBattleFallbackTargetMask(u16 validTargetMask, u16 requestedTargetMask, u16 targetSideMask);
 
-void func_800A4B68(u16);
+u8 WriteBattleMaskBitIndices(u32 mask, u8 *bitIndices);
 
-void func_800A4B88(u16, s32);
+s32 CanContinueBattleActionCasts(void);
 
-void func_800A4C84(u16);
+s32 TryProcessBattleActionTargetHit(s32 targetSlotIndex, s32 includeKnockedOutParty);
 
-void func_800A4DD4(s32);
+void AppendBattleActionResult(s32 targetSlotIndex);
 
-u16 func_800A4E08(u16, u32);
+void UpdateBattleAtbLogic(void);
 
-u16 func_800A4EA0(u16, u32);
+void InitializeBattleEntityAtb(s32 entitySlotIndex);
 
-u16 func_800A4F28(u16, u16, u16);
+void RollBattleEntityStartingAtb(u32 entitySlotIndex);
 
-u8 func_800A4FC4(u16, u8*);
+void ClearBattleEntityAtb(s32 entitySlotIndex);
 
-s32 func_800A5004(void);
+void SyncBattlePartyAtb(s32 entitySlotIndex);
 
-s32 func_800A517C(s32, s32);
+void ReleaseActiveBattleActionQueueSlot(s32 queueSlotIndex);
 
-void func_800A5210(s32);
+s32 CountBattleQueuedActionsForActor(s32 actorSlotIndex);
 
-void func_800A52E4(s32);
+void RemoveBattleQueuedActionsForActor(s32 actorSlotIndex);
 
-void func_800A53C4(void);
+void ClearBattleQueuedActionSlot(s32 actionSlotIndex, s32 queueIndex);
 
-void func_800A5454(void);
+void QueueBattleAiScriptEvent(s32 actorSlotIndex, s16 aiScriptType, s32 queuePath);
 
-void func_800A554C(s32);
+void PrepareBattlePendingAction(s32 actorSlotIndex, s32 commandId, s32 abilityId,
+                                s32 secondaryAbilityId, u16 targetMask, s32 commandParameter,
+                                BattlePendingAction *pendingAction);
 
-void func_800A559C(u32);
+void QueuePendingBattleEnemyAiTurnScripts(void);
 
-void func_800A565C(s32);
+void QueuePendingBattlePartyActions(BattlePendingAction *pendingActions);
 
-s32 func_800A5688(s32);
-
-void func_800A5778(s32);
-
-void func_800A57E0(s32);
-
-s32 func_800A584C(s32);
-
-void func_800A589C(s32);
-
-void func_800A5948(s32, s32);
-
-void func_800A59AC(s32, s16, s32);
-
-void func_800A5A7C(s32, s32, s32, s32, u16, s32, InternalStruct*);
-
-void func_800A5AF4(u32);
-
-void func_800A5BC4(void);
-
-void func_800A5C48(InternalStruct*);
-
-void func_800A5F24(s32, s32, s32, s32, u16);
+void PrepareBattleCommandPendingActions(s32 actionSlotIndex, s32 partySlotIndex, s32 commandId, s32 commandArgument, u16 targetMask);
 
 #endif /* BC_OBJECT3_H */

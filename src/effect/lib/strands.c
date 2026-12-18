@@ -4,6 +4,7 @@
  */
 #include "common.h"
 #include "effect.h"
+#include "battle/bc_object12.h"
 #include "effect/lib/pose.h"
 #include "effect/lib/drawscript.h"
 #include "effect/lib/particle.h"
@@ -55,12 +56,12 @@ void effectStrandsAim(EffectDrawScript *script) {
     s32 maxZ;
 
     for (i = 0; i < g_effectDrawList->strandLen; i++) {
-        BattleEffectSlot *slot = &D_800EF2D0[g_effectDrawList->parts[i]];
+        BattleEffectSlot *slot = &g_battleEntitySlots[g_effectDrawList->parts[i]];
 
         if (g_effectDrawList->unk024 != 2) {
-            func_800B3960(slot, 0xF1, 0, &pt);
+            CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_BOTTOM_ANCHOR, 0, &pt);
         }
-        pt.vy = slot->unk024;
+        pt.vy = slot->shadowPlaneY;
         g_effectDrawList->strands[0][i].vx = pt.vx << 16;
         g_effectDrawList->strands[0][i].vy = pt.vy << 16;
         g_effectDrawList->strands[0][i].vz = pt.vz << 16;
@@ -68,19 +69,19 @@ void effectStrandsAim(EffectDrawScript *script) {
         g_effectDrawList->strands[1][i].vy = 0;
         g_effectDrawList->strands[1][i].vz = g_effectDrawList->strands[0][i].vz;
         if (g_effectDrawList->unk024 != 2) {
-            func_800B3960(slot, 0xF1, 0, &pt);
+            CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_BOTTOM_ANCHOR, 0, &pt);
         }
         g_effectDrawList->strands[2][i].vx = pt.vx << 16;
         g_effectDrawList->strands[2][i].vy = pt.vy << 16;
         g_effectDrawList->strands[2][i].vz = pt.vz << 16;
         if (g_effectDrawList->unk024 != 2) {
-            func_800B3960(slot, 0xF0, 0, &pt);
+            CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_EFFECT_ANCHOR_F0, 0, &pt);
         }
         g_effectDrawList->strands[3][i].vx = pt.vx << 16;
         g_effectDrawList->strands[3][i].vy = pt.vy << 16;
         g_effectDrawList->strands[3][i].vz = pt.vz << 16;
         g_effectDrawList->strands[4][i].vx = g_effectDrawList->strands[0][i].vx;
-        g_effectDrawList->strands[4][i].vy = slot->unk03C << 16;
+        g_effectDrawList->strands[4][i].vy = slot->bounds.maxY << 16;
         g_effectDrawList->strands[4][i].vz = g_effectDrawList->strands[0][i].vz;
     }
     maxZ = 0;

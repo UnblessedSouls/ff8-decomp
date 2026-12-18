@@ -9,5 +9,8 @@ RunDebugMenu = 0x80098238; // type:func
 WorldMain = 0x800987D8; // type:func
 FieldMain = 0x8009895C; // type:func
 IntroMain = 0x80098FD4; // type:func
+RunBattleLoop = 0x80099D30; // type:func
 SmInitEventAll = 0x800C00C8; // type:func
 g_meshRenderCtx = 0x801F0000;
+
+UpdateBattleVSyncFrame = 0x800D0608; // type:func

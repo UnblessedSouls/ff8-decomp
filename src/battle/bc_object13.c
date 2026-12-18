@@ -1,672 +1,1361 @@
 #include "common.h"
+#include "battle/bc_object9.h"
+#include "battle/bc_object14.h"
 #include "battle.h"
+#include "battle/bc_object10.h"
 #include "battle/bc_object8.h"
+#include "battle/bc_object11.h"
 #include "battle/bc_object13.h"
+#include "battle/bc_object12.h"
+#include "battle/bc_object15.h"
+#include "snd_init.h"
+#include "item.h"
+#include "effect.h"
 
 /**
- * @name Flags in the halfword at @c 0x2C of a slot's battle entity.
- * @{
+ * @file bc_object13.c
+ * @brief Battle script execution, model-part and camera tasks, queued audio.
  */
-#define BATTLE_ENTITY_FLAG_UNK40 0x40
-#define BATTLE_ENTITY_FLAG_UNK100 0x100
-/** @} */
 
-extern u8 D_800F1A90[];
-extern u8 D_800F1A94[];
+enum BattleScriptOperandType {
+    BATTLE_SCRIPT_OPERAND_S16 = 0,
+    BATTLE_SCRIPT_OPERAND_S8 = 1,
+    BATTLE_SCRIPT_OPERAND_U8 = 2,
+    BATTLE_SCRIPT_OPERAND_VARIABLE = 3
+};
+
+enum BattleScriptOpcode {
+    BATTLE_SCRIPT_OPCODE_LOAD = 0xC0,
+    BATTLE_SCRIPT_OPCODE_ADD = 0xC4,
+    BATTLE_SCRIPT_OPCODE_SUBTRACT = 0xC8,
+    BATTLE_SCRIPT_OPCODE_MULTIPLY = 0xCC,
+    BATTLE_SCRIPT_OPCODE_DIVIDE = 0xD0,
+    BATTLE_SCRIPT_OPCODE_AND = 0xD4,
+    BATTLE_SCRIPT_OPCODE_OR = 0xD8,
+    BATTLE_SCRIPT_OPCODE_XOR = 0xDC,
+    BATTLE_SCRIPT_OPCODE_MODULO = 0xE0,
+
+    BATTLE_SCRIPT_OPCODE_CLEAR_ACCUMULATOR = 0xE4,
+    BATTLE_SCRIPT_OPCODE_STORE = 0xE5,
+
+    BATTLE_SCRIPT_OPCODE_JUMP_S8 = 0xE6,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_POSITIVE_S8 = 0xE7,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONNEGATIVE_S8 = 0xE8,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_ZERO_S8 = 0xE9,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONZERO_S8 = 0xEA,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONPOSITIVE_S8 = 0xEB,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NEGATIVE_S8 = 0xEC,
+
+    BATTLE_SCRIPT_OPCODE_JUMP_S16 = 0xED,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_POSITIVE_S16 = 0xEE,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONNEGATIVE_S16 = 0xEF,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_ZERO_S16 = 0xF0,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONZERO_S16 = 0xF1,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NONPOSITIVE_S16 = 0xF2,
+    BATTLE_SCRIPT_OPCODE_JUMP_IF_NEGATIVE_S16 = 0xF3
+};
+
+enum {
+    BATTLE_SCRIPT_OPERAND_TYPE_MASK = 0x03,
+    BATTLE_SCRIPT_OPERATION_MASK = 0xFC,
+    BATTLE_SCRIPT_TEMP_VARIABLE_COUNT = 16,
+    BATTLE_SCRIPT_TEMP_VARIABLE_DISPATCH_THRESHOLD = 0x80,
+    BATTLE_SCRIPT_TEMP_VARIABLE_LAST = 0xFF
+};
+
+enum {
+    BATTLE_SOUND_PAN_SCREEN_WIDTH = 320,
+    BATTLE_SOUND_PAN_SCREEN_CENTER_X = 160,
+    BATTLE_SOUND_PAN_SPAN = 96,
+    BATTLE_SOUND_PAN_MIN = 0x50,
+    BATTLE_SOUND_PAN_MAX = 0xAF
+};
+
+enum {
+    BATTLE_FOOTSTEP_SPRITE_SCALE_RANDOM_MASK = 0x07,
+    BATTLE_FOOTSTEP_SPRITE_SCALE_MIN = 9,
+    BATTLE_FOOTSTEP_SCRIPT_FRAME_MASK = 0x3F,
+    BATTLE_FOOTSTEP_SCRIPT_SKIP_SPRITE = 0x40,
+    BATTLE_FOOTSTEP_SCRIPT_SKIP_SOUND = 0x80,
+    BATTLE_FOOTSTEP_SCRIPT_END = 0xFF,
+    BATTLE_FOOTSTEP_FLAG_ALTERNATE_SOUND = 0x0001,
+    BATTLE_FOOTSTEP_SPRITE_ID = 3,
+    BATTLE_FOOTSTEP_SOUND_ID_ALTERNATE = 2,
+    BATTLE_FOOTSTEP_SOUND_ID_DEFAULT = 3,
+};
+
+enum {
+    BATTLE_MODEL_POINT_NONE = 0xFF,
+    BATTLE_ALIGNMENT_MODEL_POINT_MASK = 0x7F,
+    BATTLE_ALIGNMENT_USE_TARGET_ANCHOR_F2 = 0x80,
+    BATTLE_MODEL_POINT_EFFECT_ANCHOR_F2 = 0xF2,
+    BATTLE_SLOT_FLAG2_TARGET_MOVEMENT = 0x0020
+};
+
+enum {
+    BATTLE_MODEL_PART_TASK_INIT = 0,
+    BATTLE_MODEL_PART_TASK_ACTIVE = 1,
+    BATTLE_MODEL_PART_FADE_FRAMES = 15,
+    BATTLE_MODEL_PART_FADE_RED = 0x000000FF
+};
+
+enum BattleSoundCommandType {
+    BATTLE_SOUND_QUEUE_TYPE_BANK_EFFECT = 0,
+    BATTLE_SOUND_QUEUE_TYPE_STREAM = 1,
+    BATTLE_SOUND_QUEUE_TYPE_PRELOADED_STREAM = 2,
+    BATTLE_SOUND_QUEUE_TYPE_SHARED_EFFECT = 3
+};
+
+enum {
+    BATTLE_SOUND_QUEUE_CAPACITY = 16,
+    BATTLE_SOUND_QUEUE_ENTRY_LIMIT = BATTLE_SOUND_QUEUE_CAPACITY - 1,
+    BATTLE_SFX_DEFAULT_VOLUME = 0x7F,
+    BATTLE_SAMPLE_BANK_UPLOAD_PENDING = 0,
+    BATTLE_SAMPLE_BANK_UPLOAD_COMPLETE = 1,
+    BATTLE_SOUND_KEY_ON_MASK = 0x00FFFFFF,
+    BATTLE_SOUND_FIRST_BANK_VOICE_MASK = 0x00010000,
+    BATTLE_SOUND_LAST_BANK_VOICE_MASK = 0x00800000
+};
+
+enum {
+    BATTLE_SCRIPT_OPERAND_INDEX = 1,
+    BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE = 2,
+    BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_HALFWORD = 3
+};
+
+enum {
+    BATTLE_DETACHED_PART_DRAG_SHIFT = 3,
+    BATTLE_DETACHED_PART_GRAVITY = 100
+};
+
+enum {
+    BATTLE_MODEL_VERTEX_COMPONENTS = 3,
+    BATTLE_MODEL_PART_JOINT_SENTINEL = 80
+};
+
+enum {
+    BATTLE_CAMERA_QUARTER_TURN_SHIFT = 10
+};
+
+enum {
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM = 0x11,
+    BATTLE_CAMERA_SCRIPT_VAR_LIVING_PARTY_COUNT = 0x13,
+    BATTLE_CAMERA_SCRIPT_VAR_TARGET_CAMERA_VALUE = 0x15,
+    BATTLE_CAMERA_SCRIPT_VAR_TARGET_MODEL_FLAGS = 0x16,
+    BATTLE_CAMERA_SCRIPT_VAR_LAST_ENTRY_INDEX = 0x17,
+    BATTLE_CAMERA_SCRIPT_VAR_ACTOR_SLOT = 0x18,
+    BATTLE_CAMERA_SCRIPT_VAR_TARGET_SLOT = 0x19,
+    BATTLE_CAMERA_SCRIPT_VAR_TARGET_COUNT = 0x1A,
+    BATTLE_CAMERA_SCRIPT_VAR_ACTIVE_PARTY_WITHOUT_MODEL_FLAGS_COUNT = 0x1B,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_2 = 0x1C,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_3 = 0x1D,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_4 = 0x1E,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_5 = 0x1F,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_6 = 0x20,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_7 = 0x21,
+    BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_8 = 0x22,
+    BATTLE_CAMERA_SCRIPT_VAR_STAGE_QUERY = 0x23,
+    BATTLE_CAMERA_RANDOM_DIVISOR_BASE = BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_2 - 2,
+    BATTLE_CAMERA_CRITICAL_FLAG_MASK = BATTLE_MODEL_FLAG_HP_CRITICAL | BATTLE_MODEL_FLAG_POISON |
+                                       BATTLE_MODEL_FLAG_SLEEP | BATTLE_MODEL_FLAG_CURSE
+};
+
+enum {
+    BATTLE_CAMERA_OPCODE_START_ANIMATION = 0,
+    BATTLE_CAMERA_OPCODE_YIELD = 1,
+    BATTLE_CAMERA_OPCODE_END = 2,
+    BATTLE_CAMERA_OPCODE_SAVE_STATE = 3,
+    BATTLE_CAMERA_OPCODE_START_RETURN_BLEND = 4,
+    BATTLE_CAMERA_OPCODE_START_ANIMATION_FROM_VARIABLE = 5,
+    BATTLE_CAMERA_OPCODE_SET_SEQUENCE_CONTROL = 6,
+    BATTLE_CAMERA_OPCODE_CLEAR_SEQUENCE_CONTROL = 7,
+    BATTLE_CAMERA_OPCODE_RESET_ANIMATION = 8,
+    BATTLE_CAMERA_OPCODE_SKIP_BYTE = 9
+};
+
+enum {
+    BATTLE_ANIM_INTERPOLATION_SHIFT = 12
+};
 
 typedef struct {
-    s8 unk0;
-    s8 unk1;
-    u8 pad2[1];
-    s8 unk3;
-    s32 unk4;
-    u8 pad8[4];
-} D_800F1AB0_Type;
+    s16 x;
+    s16 y;
+} BattleScreenPosition;
 
-extern D_800F1AB0_Type D_800F1AB0[];
-extern s32 D_800F1B70;
-extern u8 D_800F1B74[];
-extern u8 D_800F1B7C[];
-extern s32 D_800F1B78;
-extern s32 D_800F1B80;
-extern u8 D_800F02F4[];
-extern u8 D_800F0290[];
-extern u8 D_800F1AA0[];
-extern u8 D_800F02E8[];
+union BattleProjectedScreenPosition {
+    s32 packed;
+    BattleScreenPosition coordinates;
+};
 
-void func_800C372C(void);
-void func_800C3998(s16, s16);
-void func_800C39F8(void);
-void func_800C3C0C(void);
-void func_800C3EFC(void);
-void func_800C3FE8(void);
-s32 func_800C2CBC(s32, void *, void *, void *);
-s32 func_800C3418(s32);
+typedef struct {
+    union BattleProjectedScreenPosition screenPosition;
+    s32 depthCue;
+    s32 projectionFlags;
+} BattleSoundPanProjection;
 
-/**
- * @brief Set entity rendering mode based on status flags.
- *
- * Loads the sub-entity from a0->0x74, masks a1 to clear bit 12.
- * If bit 6 of the halfword at sub-entity+0x2C is set, calls func_800C2AB0
- * to perform a full reset. Otherwise stores the masked a1 to sub-entity byte 3.
- *
- * @param a0 Entity pointer.
- * @param a1 Rendering mode value (bit 12 cleared before use).
- */
-void func_800C2B88(s32 a0, s32 a1) {
-    u8 *entity = *(u8 **)(a0 + 0x74);
-    a1 &= ~0x1000;
-    if (*(u16 *)(entity + 0x2C) & BATTLE_ENTITY_FLAG_UNK40) {
-        func_800C2AB0(a0);
+typedef struct {
+    SVECTOR position;
+    BattleSpritePackedParameters spriteParams;
+} BattleFootstepEffectWork;
+
+typedef struct {
+    BattleTaskHeader header;
+    u32 flags;
+    s32 modelPointId;
+    s32 currentFrame;
+    u8 *script;
+    BattleEffectSlot *slot;
+    u8 spriteScale;
+} BattleFootstepEffectScriptTask;
+
+typedef struct {
+    BattleTaskHeader header;
+    BattleEffectSlot *slot;
+    u8 modelPartId;
+    u8 lowestJointIndex;
+    u8 state;
+    u8 frameIndex;
+    SVECTOR velocity;
+    union BattleModelColorCode baseColor;
+    s16 rotationStepX;
+} BattleModelPartTask;
+
+typedef struct {
+    MATRIX viewMatrix;
+    BattleModelRenderState renderState;
+} BattleModelPartRenderWork;
+
+typedef struct {
+    BattleTaskHeader header;
+    BattleEffectSlot *actor;
+    BattleEffectSlot *target;
+    u8 firstModelPointId;
+    u8 secondModelPointId;
+    s16 modelPointFactor;
+    u32 remainingFrames;
+} BattleTargetAlignmentTask;
+
+typedef struct {
+    BattleTaskHeader header;
+    BattleEffectSlot *actor;
+    BattleEffectSlot *target;
+    s16 durationFrames;
+    s16 elapsedFrames;
+} BattleApproachTask;
+
+typedef struct {
+    BattleTaskHeader header;
+    u32 unk0C[2];
+    u8 *uploadComplete;
+} BattleSampleBankUploadCompletionTask;
+
+
+typedef struct {
+    u8 type;
+    u8 pan;
+    u8 streamReverb;
+    union {
+        u8 soundEffectId;
+        u8 streamVolume;
+    } parameter;
+    s32 keyOnMask;
+    union {
+        u8 *soundData;
+        s32 address;
+    } data;
+} BattleSoundQueueEntry;
+
+
+extern u8 *g_battleCameraScriptCursor;
+extern struct BattleCameraAnimationCollection *g_battleCameraScriptAnimationCollection;
+extern BattleSoundQueueEntry g_battleSoundCommandQueue[BATTLE_SOUND_QUEUE_CAPACITY];
+extern s32 g_battleSoundCommandCount;
+extern s32 g_battleSoundNextBankVoiceMask;
+extern s32 g_battleSoundQueuedKeyOnMask;
+extern s16 g_battleCameraScriptVariableBank[BATTLE_SCRIPT_VARIABLE_BANK_SIZE];
+extern MATRIX g_battleDetachedPartMatrix;
+
+/* This entry belongs to the currently loaded battle stage. */
+s32 QueryBattleStageForCameraScript(void);
+s32 ReadBattleCameraScriptVariable(s16 variableId);
+s32 UpdateDetachedBattleModelPartTask(BattleTaskHeader *taskHeader);
+s32 UpdateBattleModelPartFadeTask(BattleTaskHeader *taskHeader);
+
+static inline BattleFootstepEffectScriptTask *GetBattleFootstepEffectScriptTask(BattleTaskHeader *taskHeader) {
+    return (BattleFootstepEffectScriptTask *)taskHeader;
+}
+
+
+
+void RequestBattleAnimationScript(BattleEffectSlot *slot, s32 scriptId) {
+    BattleScriptState *scriptState = slot->scriptState;
+
+    scriptId &= ~BATTLE_SCRIPT_REQUEST_FLAG_FORCE;
+
+    if (scriptState->flags & BATTLE_SCRIPT_FLAG_SEQUENCE_FINISHED) {
+        StartBattleAnimationScript(slot, scriptId);
     } else {
-        entity[3] = a1;
+        scriptState->pendingScriptId = scriptId;
     }
 }
 
-/**
- * @brief Reset @p slot when its entity's flags call for it.
- *
- * @param slot Entity whose flags are checked.
- * @param arg1 Ignored; the one call site passes 4.
- * @return 0 if the slot was reset, -1 if its flags did not ask for one.
- */
-s32 func_800C2BD0(BattleEffectSlot *slot, s32 unused) {
-    if (!(slot->unk074->unk2C & (BATTLE_ENTITY_FLAG_UNK40 | BATTLE_ENTITY_FLAG_UNK100))) {
+s32 TryStartBattleAnimationScript(BattleEffectSlot *slot, s32 scriptId) {
+    if (!(slot->scriptState->flags & BATTLE_SCRIPT_REPLACEMENT_ALLOWED_MASK)) {
         return -1;
     }
-    
-    func_800C2AB0(slot);
+
+    StartBattleAnimationScript(slot, scriptId);
     return 0;
 }
 
-/**
- * @brief Read a signed byte from the given address.
- *
- * @param a0 Pointer to a byte.
- * @return The value sign-extended to s32.
- */
-s32 func_800C2C10(u8 *a0) {
-    return *(s8 *)a0;
+s32 ReadBattleScriptSignedByte(u8 *script) {
+    return (s8)*script;
 }
 
-/**
- * @brief Read an unsigned byte from the given address.
- *
- * @param a0 Pointer to a byte.
- * @return The value zero-extended to s32.
- */
-s32 func_800C2C1C(u8 *a0) {
-    return *a0;
+s32 ReadBattleScriptUnsignedByte(u8 *script) {
+    return *script;
 }
 
-/**
- * @brief Read a little-endian 16-bit signed value from two bytes.
- *
- * Combines ptr[0] (low byte) and ptr[1] (high byte) into a signed 16-bit value.
- *
- * @param ptr Pointer to two bytes in little-endian order.
- * @return The sign-extended 16-bit value.
- */
-s32 func_800C2C28(u8 *ptr) {
-    return (s16)((ptr[1] << 8) | ptr[0]);
+s32 ReadBattleScriptSignedHalfword(u8 *script) {
+    return (s16)((script[1] << 8) | script[0]);
 }
 
-/**
- * @brief Advance script pointer by 1-byte signed offset or fixed 2.
- *
- * If a0 is zero, advances a1 by 2 bytes. Otherwise reads a signed
- * byte at a1+1 and advances a1 by that amount.
- *
- * @param a0 Mode flag (0 = fixed advance, nonzero = variable).
- * @param a1 Current script pointer.
- * @return Updated script pointer.
- */
-s32 func_800C2C44(s32 a0, u8 *a1) {
-    if (a0 != 0) {
-        return (s32)a1 + func_800C2C10(a1 + 1);
+u8 *AdvanceBattleScriptBranch8(s32 takeBranch, u8 *script) {
+    if (takeBranch != 0) {
+        return script + ReadBattleScriptSignedByte(&script[BATTLE_SCRIPT_OPERAND_INDEX]);
     }
-    return (s32)a1 + 2;
+    return script + BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE;
 }
 
-/**
- * @brief Advance script pointer by 2-byte signed offset or fixed 3.
- *
- * If a0 is zero, advances a1 by 3 bytes. Otherwise reads a signed
- * 16-bit value at a1+1 and advances a1 by that amount.
- *
- * @param a0 Mode flag (0 = fixed advance, nonzero = variable).
- * @param a1 Current script pointer.
- * @return Updated script pointer.
- */
-s32 func_800C2C80(s32 a0, u8 *a1) {
-    if (a0 != 0) {
-        return (s32)a1 + func_800C2C28(a1 + 1);
+u8 *AdvanceBattleScriptBranch16(s32 takeBranch, u8 *script) {
+    if (takeBranch != 0) {
+        return script + ReadBattleScriptSignedHalfword(&script[BATTLE_SCRIPT_OPERAND_INDEX]);
     }
-    return (s32)a1 + 3;
+    return script + BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_HALFWORD;
 }
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C2CBC);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3014);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3104);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C33A0);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3418);
-
-/**
- * @brief Allocate a handler via func_800B2C58 and initialize its fields.
- *
- * Allocates a handler with func_800C3418 as callback, then stores
- * a0 at offset 0xC, a1 as byte at 0x10, zero at 0x12, and 0xFF at 0x1C.
- *
- * @param a0 Value stored at handler offset 0xC.
- * @param a1 Byte stored at handler offset 0x10.
+/*
+ * Bytecode must initialize the accumulator and each temporary before use.
+ * Temporary IDs at or above the dispatch threshold must be 0xF0-0xFF.
+ * The clear-accumulator opcode does not advance the original script cursor.
  */
-void func_800C3518(s32 a0, s32 a1) {
-    u8 *result = func_800B2C58(func_800C3418);
-    *(s32 *)(result + 0xC) = a0;
-    result[0x10] = a1;
-    result[0x12] = 0;
-    *(s32 *)(result + 0x1C) = 0xFF;
+u8 *RunBattleScript(
+    u8 *scriptCursor,
+    BattleScriptOpcodeCallback processOpcode,
+    BattleScriptReadCallback readVariable,
+    BattleScriptWriteCallback writeVariable
+)
+{
+    s32 temporaryVariables[BATTLE_SCRIPT_TEMP_VARIABLE_COUNT];
+    s32 accumulator;
+    s32 operand;
+    u8 opcode;
+
+    for (;;) {
+        opcode = *scriptCursor;
+
+        if (opcode < BATTLE_SCRIPT_OPCODE_LOAD) {
+            scriptCursor++;
+
+            if (processOpcode(opcode, &scriptCursor) != 0) {
+                break;
+            }
+
+            continue;
+        }
+
+        if (opcode < BATTLE_SCRIPT_OPCODE_CLEAR_ACCUMULATOR) {
+            switch (opcode & BATTLE_SCRIPT_OPERAND_TYPE_MASK) {
+            case BATTLE_SCRIPT_OPERAND_S16:
+                operand = ReadBattleScriptSignedHalfword(&scriptCursor[BATTLE_SCRIPT_OPERAND_INDEX]);
+                scriptCursor += BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_HALFWORD;
+                break;
+
+            case BATTLE_SCRIPT_OPERAND_S8:
+                operand = ReadBattleScriptSignedByte(&scriptCursor[BATTLE_SCRIPT_OPERAND_INDEX]);
+                scriptCursor += BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE;
+                break;
+
+            case BATTLE_SCRIPT_OPERAND_U8:
+                operand = ReadBattleScriptUnsignedByte(&scriptCursor[BATTLE_SCRIPT_OPERAND_INDEX]);
+                scriptCursor += BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE;
+                break;
+
+            case BATTLE_SCRIPT_OPERAND_VARIABLE:
+                operand = ReadBattleScriptUnsignedByte(&scriptCursor[BATTLE_SCRIPT_OPERAND_INDEX]);
+
+                if (operand >= BATTLE_SCRIPT_TEMP_VARIABLE_DISPATCH_THRESHOLD) {
+                    operand =
+                        temporaryVariables[
+                            BATTLE_SCRIPT_TEMP_VARIABLE_LAST - operand
+                        ];
+                } else {
+                    operand = readVariable((s16)operand);
+                }
+
+                scriptCursor += BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE;
+                break;
+            }
+
+            switch (opcode & BATTLE_SCRIPT_OPERATION_MASK) {
+            case BATTLE_SCRIPT_OPCODE_LOAD:
+                accumulator = operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_ADD:
+                accumulator += operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_SUBTRACT:
+                accumulator -= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_MULTIPLY:
+                accumulator *= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_DIVIDE:
+                accumulator /= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_AND:
+                accumulator &= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_OR:
+                accumulator |= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_XOR:
+                accumulator ^= operand;
+                break;
+
+            case BATTLE_SCRIPT_OPCODE_MODULO:
+                accumulator %= operand;
+                break;
+            }
+
+            continue;
+        }
+
+        switch (opcode) {
+        case BATTLE_SCRIPT_OPCODE_CLEAR_ACCUMULATOR:
+            accumulator = 0;
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_STORE:
+            operand = ReadBattleScriptUnsignedByte(&scriptCursor[BATTLE_SCRIPT_OPERAND_INDEX]);
+
+            if (operand >= BATTLE_SCRIPT_TEMP_VARIABLE_DISPATCH_THRESHOLD) {
+                temporaryVariables[
+                    BATTLE_SCRIPT_TEMP_VARIABLE_LAST - operand
+                ] = accumulator;
+            } else {
+                writeVariable((s16)operand, accumulator);
+            }
+
+            scriptCursor += BATTLE_SCRIPT_INSTRUCTION_SIZE_WITH_BYTE;
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(1, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_POSITIVE_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator > 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONNEGATIVE_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator >= 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_ZERO_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator == 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONZERO_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator != 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONPOSITIVE_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator <= 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NEGATIVE_S8:
+            scriptCursor = AdvanceBattleScriptBranch8(accumulator < 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(1, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_POSITIVE_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator > 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONNEGATIVE_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator >= 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_ZERO_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator == 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONZERO_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator != 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NONPOSITIVE_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator <= 0, scriptCursor);
+            break;
+
+        case BATTLE_SCRIPT_OPCODE_JUMP_IF_NEGATIVE_S16:
+            scriptCursor = AdvanceBattleScriptBranch16(accumulator < 0, scriptCursor);
+            break;
+        }
+    }
+
+    return scriptCursor;
 }
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3568);
+void RenderFadingBattleModelPart(BattleModelPartTask *task, MATRIX *viewMatrix,
+                                 BattleModelRenderState *renderState, s32 fadeProgress) {
+    u32 *packedFadeOverlayColor = &renderState->fadeOverlayColor.packed;
+    BattleEffectSlot *slot;
 
-/**
- * @brief Increment progress counter and compute pitch ratio.
- *
- * Increments the byte at a0[0xC], divides (a0[0xC] << 10) by
- * a0[0xD] to get a ratio, passes it through rsin,
- * and stores the result in D_800F02E8. Returns 2 if the counter
- * has reached or exceeded the limit, 0 otherwise.
- *
- * @param a0 Pointer to state struct with counter at 0xC and limit at 0xD.
- * @return 2 if a0[0xC] >= a0[0xD], else 0.
- */
-s32 func_800C3694(u8 *a0) {
-    s32 result;
-    a0[0xC]++;
-    result = rsin((a0[0xC] << 10) / a0[0xD]);
-    *(u16 *)D_800F02E8 = result;
-    return (a0[0xC] >= a0[0xD]) << 1;
+    TransformBattleModelBoneMatrices(&task->slot->modelAnimation.object, viewMatrix);
+    SetFarColor(0, 0, 0);
+    DpqColor(&task->baseColor.channels, fadeProgress, &renderState->modelColorCode.channels);
+
+    renderState->modelColorCode.channels.cd = BATTLE_MODEL_COLOR_SEMITRANSPARENT;
+    *packedFadeOverlayColor = 0;
+    renderState->clipRect.x = 0;
+    renderState->clipRect.y = 0;
+    renderState->clipRect.w = BATTLE_MODEL_CLIP_WIDTH;
+    renderState->clipRect.h = BATTLE_MODEL_CLIP_HEIGHT;
+    renderState->vertexBuffer = g_battleProjectedVertexBuffer;
+    renderState->visibleModelPartsMask = 1U << task->modelPartId;
+    renderState->packetLimit = g_battlePacketBufferEnd;
+
+    slot = task->slot;
+    g_battlePacketCursor = RenderBattleModelMeshParts(
+        slot->modelAnimation.object.mesh, renderState, GetBattleGraphics()->ot, BATTLE_MODEL_DEPTH_SHIFT, g_battlePacketCursor
+    );
+    UpdateBattleModelBoneMatrices(&task->slot->modelAnimation.object);
 }
 
-/**
- * @brief Reset sound state: clear volume, set default pitch, and disable flag.
- *
- * Clears D_800F02F4, sets D_800F02E8 to 0x1000, and clears bit 15 of D_800EF724.
- */
-void func_800C3704(void) {
-    *(u16 *)D_800F02F4 = 0;
-    *(u16 *)D_800F02E8 = 0x1000;
-    D_800EF724 &= 0x7FFF;
+
+static __inline__ s32 UpdateDetachedBattleModelPart(BattleModelPartTask *task) {
+    BattleModelPartRenderWork *work = AllocateBattleScratchpad(sizeof(BattleModelPartRenderWork));
+    EffectSkeleton *skeleton = task->slot->modelAnimation.object.mesh->skeleton;
+    EffectJoint *joints = skeleton->joints;
+    EffectJoint *joint;
+    EffectJoint *parentJoint;
+    s32 jointIndex;
+    s32 velocityX;
+    s32 velocityY;
+    s32 velocityZ;
+
+    switch (task->state) {
+    case BATTLE_MODEL_PART_TASK_INIT:
+        task->slot->visibleModelPartsMask &= ~(1U << task->modelPartId);
+        task->frameIndex = 0;
+        task->state++;
+        g_battleDetachedPartMatrix = joints[task->lowestJointIndex].mtx;
+    case BATTLE_MODEL_PART_TASK_ACTIVE:
+        joints[task->lowestJointIndex].mtx = g_battleDetachedPartMatrix;
+        for (jointIndex = task->lowestJointIndex + 1; jointIndex < skeleton->control.fields.jointCount; jointIndex++) {
+            joint = &joints[jointIndex];
+            RotMatrixYXZ(&joint->pose.rotation, &work->viewMatrix);
+            parentJoint = &joints[joint->parentJointIndex];
+            work->viewMatrix.t[0] = 0;
+            work->viewMatrix.t[1] = 0;
+            work->viewMatrix.t[2] = parentJoint->boneLength;
+            CompMatrix(&parentJoint->mtx, &work->viewMatrix, &joint->mtx);
+        }
+
+        CompMatrix(&g_battleCameraMatrix, &task->slot->mtx, &work->viewMatrix);
+        RenderFadingBattleModelPart(task, &work->viewMatrix, &work->renderState,
+                                    task->frameIndex * ONE / BATTLE_MODEL_PART_FADE_FRAMES);
+        if (!(g_battleStateFlags & BATTLE_STATE_ANIMATION_PAUSED)) {
+            RotMatrixX(task->rotationStepX, &g_battleDetachedPartMatrix);
+            g_battleDetachedPartMatrix.t[0] += task->velocity.vx;
+            g_battleDetachedPartMatrix.t[1] += task->velocity.vy;
+            g_battleDetachedPartMatrix.t[2] += task->velocity.vz;
+
+            velocityX = task->velocity.vx;
+            velocityY = task->velocity.vy;
+            velocityZ = task->velocity.vz;
+            task->velocity.vx -= ((s16)velocityX >> BATTLE_DETACHED_PART_DRAG_SHIFT);
+            task->velocity.vy -= ((s16)velocityY >> BATTLE_DETACHED_PART_DRAG_SHIFT);
+            task->velocity.vz -= ((s16)velocityZ >> BATTLE_DETACHED_PART_DRAG_SHIFT);
+            task->velocity.vy += BATTLE_DETACHED_PART_GRAVITY;
+        }
+        break;
+    }
+
+    ReleaseBattleScratchpad(sizeof(BattleModelPartRenderWork));
+    return ++task->frameIndex >= BATTLE_MODEL_PART_FADE_FRAMES ? BATTLE_TASK_FINISHED : BATTLE_TASK_RUNNING;
 }
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C372C);
+s32 UpdateDetachedBattleModelPartTask(BattleTaskHeader *taskHeader) {
+    return UpdateDetachedBattleModelPart((BattleModelPartTask *)taskHeader);
+}
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3898);
+s32 UpdateBattleModelPartFadeTask(BattleTaskHeader *taskHeader) {
+    BattleModelPartTask *task = (BattleModelPartTask *)taskHeader;
+    BattleModelPartRenderWork *work = AllocateBattleScratchpad(sizeof(BattleModelPartRenderWork));
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C38BC);
+    switch (task->state) {
+    case BATTLE_MODEL_PART_TASK_INIT:
+        task->slot->visibleModelPartsMask &= ~(1U << task->modelPartId);
+        task->frameIndex = 0;
+        task->state++;
+    case BATTLE_MODEL_PART_TASK_ACTIVE:
+        CompMatrix(&g_battleCameraMatrix, &task->slot->mtx, &work->viewMatrix);
+        RenderFadingBattleModelPart(task, &work->viewMatrix, &work->renderState,
+                                    task->frameIndex * ONE / BATTLE_MODEL_PART_FADE_FRAMES);
+        break;
+    }
 
-/**
- * @brief Store a value to one of several sound parameter tables.
- *
- * If a0 < 8, stores a1 to D_800F0290[a0] (low channel table).
- * If a0 >= 120, stores a1 to D_800F1AA0[127-a0] (high channel table).
- * If a0 == 16, stores a1 to D_800F02F4.
- * Otherwise does nothing.
- *
- * @param a0 Channel/register index (sign-extended to s16).
- * @param a1 Value to store.
- */
-void func_800C3998(s16 a0, s16 a1) {
-    if (a0 >= 0x78) {
-        *(s16 *)((0x7F - a0) * 2 + (s32)D_800F1AA0) = a1;
-    } else if (a0 < 8) {
-        *(s16 *)(a0 * 2 + (s32)D_800F0290) = a1;
-    } else if (a0 == 0x10) {
-        *(s16 *)D_800F02F4 = a1;
+    ReleaseBattleScratchpad(sizeof(BattleModelPartRenderWork));
+    return ++task->frameIndex >= BATTLE_MODEL_PART_FADE_FRAMES ? BATTLE_TASK_FINISHED : BATTLE_TASK_RUNNING;
+}
+
+void StartBattleModelPartFadeOut(BattleEffectSlot *slot, s32 modelPartId) {
+    BattleModelPartTask *task = AllocateBattleSharedTask(UpdateBattleModelPartFadeTask);
+
+    task->slot = slot;
+    task->modelPartId = modelPartId;
+    task->state = BATTLE_MODEL_PART_TASK_INIT;
+    task->baseColor.packed = BATTLE_MODEL_PART_FADE_RED;
+}
+
+void StartBattleModelPartDetachment(BattleEffectSlot *slot, u8 modelPartId, SVECTOR *initialVelocity,
+                                    s32 rotationStepX) {
+    BattleModelPartTask *task = AllocateBattleSharedTask(UpdateDetachedBattleModelPartTask);
+    u32 *partOffsets;
+    u8 *meshData;
+    s16 *meshCursor;
+    BattleModelMeshPart *meshPart;
+    BattleModelJointGroup *jointGroup;
+    BattleJointVertexStream *vertexStream;
+    s32 jointIndex;
+    s32 vertexCount;
+    s32 jointGroupCount;
+    s32 groupIndex;
+    s32 lowestJointIndex;
+
+    if (task != NULL) {
+        lowestJointIndex = BATTLE_MODEL_PART_JOINT_SENTINEL;
+        task->slot = slot;
+        task->modelPartId = modelPartId;
+        partOffsets = slot->modelAnimation.object.mesh->parts;
+        meshData = (u8 *)partOffsets;
+        meshCursor = (s16 *)&meshData[partOffsets[modelPartId + 1]];
+        meshPart = (BattleModelMeshPart *)meshCursor;
+        jointGroupCount = meshPart->jointGroupCount;
+        meshCursor = (s16 *)meshPart->jointGroups;
+        for (groupIndex = 0; groupIndex < jointGroupCount; groupIndex++) {
+            jointGroup = (BattleModelJointGroup *)meshCursor;
+            jointIndex = jointGroup->jointIndex;
+            if (jointIndex < lowestJointIndex) {
+                lowestJointIndex = jointIndex;
+            }
+            meshCursor = (s16 *)jointGroup->vertexData;
+            vertexStream = (BattleJointVertexStream *)meshCursor;
+            vertexCount = vertexStream->vertexCount;
+            meshCursor = vertexStream->coordinates;
+            meshCursor += vertexCount * BATTLE_MODEL_VERTEX_COMPONENTS;
+        }
+
+        task->lowestJointIndex = lowestJointIndex;
+        task->state = BATTLE_MODEL_PART_TASK_INIT;
+        task->velocity = *initialVelocity;
+        task->baseColor.channels = g_battleDefaultModelColorCode;
+        task->rotationStepX = rotationStepX;
     }
 }
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C39F8);
+typedef struct {
+    BattleTaskHeader header;
+    u8 elapsedFrames;
+    u8 durationFrames;
+    u8 unk0E[0x1E];
+} BattleCameraReturnBlendTask;
 
-/**
- * @brief Process D_800F1A90 if non-null, updating it with callback results.
- *
- * If the pointer stored in D_800F1A90 is non-null, calls func_800C2CBC
- * with it and three callback function pointers, storing the result back.
- */
-void func_800C3B6C(void) {
-    s32 ptr = *(s32 *)D_800F1A90;
-    if (ptr != 0) {
-        *(s32 *)D_800F1A90 = func_800C2CBC(ptr, func_800C39F8, func_800C372C, func_800C3998);
+s32 UpdateBattleCameraReturnBlendTask(BattleTaskHeader *taskHeader) {
+    BattleCameraReturnBlendTask *task = (BattleCameraReturnBlendTask *)taskHeader;
+    s32 blendAngle;
+
+    task->elapsedFrames++;
+    blendAngle = (task->elapsedFrames << BATTLE_CAMERA_QUARTER_TURN_SHIFT) / task->durationFrames;
+    g_battleCameraReturnBlend = rsin(blendAngle);
+    return task->elapsedFrames >= task->durationFrames ? BATTLE_TASK_FINISHED : BATTLE_TASK_RUNNING;
+}
+
+void RequestBattleCameraRestore(void) {
+    g_battleCameraAnimationFlags.value = 0;
+    g_battleCameraReturnBlend = BATTLE_CAMERA_BLEND_COMPLETE;
+    g_battleTargetProjectionAndCameraFlags &= ~BATTLE_CAMERA_SEQUENCE_CONTROL_FLAG;
+}
+
+/* Camera scripts must supply a supported selector and a valid target for target queries. */
+s32 ReadBattleCameraScriptVariable(s16 variableId) {
+    s32 partySlotIndex;
+    s32 partyMemberCount;
+    s32 modelFlags;
+
+    if (variableId < BATTLE_SCRIPT_VARIABLE_BANK_SIZE) {
+        return g_battleCameraScriptLocalVariables[variableId];
+    }
+    if (variableId >= BATTLE_SCRIPT_BANK_VARIABLE_FIRST) {
+        return g_battleCameraScriptVariableBank[BATTLE_SCRIPT_BANK_VARIABLE_LAST - variableId];
+    }
+    switch (variableId) {
+    case BATTLE_CAMERA_SCRIPT_VAR_FLAGS:
+        return g_battleCameraAnimationFlags.bytes.activeMask;
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM:
+        return NextSharedRandom15Bit();
+    case BATTLE_CAMERA_SCRIPT_VAR_LIVING_PARTY_COUNT:
+        partyMemberCount = 0;
+        for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+            if ((g_battleEntitySlots[partySlotIndex].stateFlags.fields.flags & BATTLE_SLOT_FLAG_ACTIVE) &&
+                !(g_battleEntitySlots[partySlotIndex].modelFlags & BATTLE_MODEL_FLAG_DEATH)) {
+                partyMemberCount++;
+            }
+        }
+        return partyMemberCount;
+    case BATTLE_CAMERA_SCRIPT_VAR_TARGET_CAMERA_VALUE:
+        return g_battleEntitySlots[g_battleActionTargetSlotIndex].cameraScriptValue;
+    case BATTLE_CAMERA_SCRIPT_VAR_TARGET_MODEL_FLAGS:
+        modelFlags = g_battleEntitySlots[g_battleActionTargetSlotIndex].modelFlags;
+        if (g_battleEntitySlots[g_battleActionTargetSlotIndex].entityId < BATTLE_PARTY_MODEL_ID_LIMIT) {
+            if (modelFlags & BATTLE_CAMERA_CRITICAL_FLAG_MASK) {
+                modelFlags |= BATTLE_MODEL_FLAG_HP_CRITICAL;
+            }
+        } else {
+            modelFlags &= ~BATTLE_MODEL_FLAG_HP_CRITICAL;
+        }
+        return modelFlags;
+    case BATTLE_CAMERA_SCRIPT_VAR_LAST_ENTRY_INDEX:
+        return GetBattleEffectLastCommandIndex();
+    case BATTLE_CAMERA_SCRIPT_VAR_ACTOR_SLOT:
+        return g_battleActionActorSlotIndex;
+    case BATTLE_CAMERA_SCRIPT_VAR_TARGET_SLOT:
+        return g_battleActionTargetSlotIndex;
+    case BATTLE_CAMERA_SCRIPT_VAR_TARGET_COUNT:
+        return g_battleActionTargetCount;
+    case BATTLE_CAMERA_SCRIPT_VAR_ACTIVE_PARTY_WITHOUT_MODEL_FLAGS_COUNT:
+        partyMemberCount = 0;
+        for (partySlotIndex = 0; partySlotIndex < BATTLE_PARTY_SLOT_COUNT; partySlotIndex++) {
+            if ((g_battleEntitySlots[partySlotIndex].stateFlags.fields.flags & BATTLE_SLOT_FLAG_ACTIVE) &&
+                !g_battleEntitySlots[partySlotIndex].modelFlags) {
+                partyMemberCount++;
+            }
+        }
+        return partyMemberCount;
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_2:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_3:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_4:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_5:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_6:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_7:
+    case BATTLE_CAMERA_SCRIPT_VAR_RANDOM_BELOW_8:
+        return (u32)NextSharedRandom15Bit() % (variableId - BATTLE_CAMERA_RANDOM_DIVISOR_BASE);
+    case BATTLE_CAMERA_SCRIPT_VAR_STAGE_QUERY:
+        return QueryBattleStageForCameraScript();
     }
 }
 
-/**
- * @brief Compute two pointers from halfword offsets and store to globals.
- *
- * Reads halfwords at a0+2 and a0+4, adds each to a0, and stores
- * the results to D_800F1A90 and D_800F1A94 respectively.
- *
- * @param base Base pointer.
- */
-static void func_800C3BBC(u8 *base) {
-    *(u8 **)D_800F1A90 = base + *(u16 *)(base + 2);
-    *(u8 **)D_800F1A94 = base + *(u16 *)(base + 4);
-}
-
-/**
- * @brief Wrapper for func_800C3BBC.
- *
- * Passes through @p base to func_800C3BBC.
- *
- * @param base Base pointer passed through.
- */
-void func_800C3BE0(u8 *base) {
-    func_800C3BBC(base);
-}
-
-/**
- * @brief Clear D_800F1A90 to zero.
- */
-void func_800C3C00(void) {
-    *(s32 *)D_800F1A90 = 0;
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3C0C);
-
-/**
- * @brief Allocate handler for func_800C3C0C and store five parameters.
- *
- * Registers func_800C3C0C as callback via func_800B2C58. If allocation
- * succeeds, stores a0-a4 to the handler struct and sets bit 5 in the
- * halfword at a1+2.
- *
- * @param a0 Word stored at handler offset 0xC.
- * @param a1 Word stored at handler offset 0x10; bit 5 set in halfword at a1+2.
- * @param a2 Byte stored at handler offset 0x14.
- * @param a3 Halfword stored at handler offset 0x16.
- * @param a4 Word stored at handler offset 0x18.
- */
-void func_800C3DD4(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4) {
-    u8 *result = func_800B2C58(func_800C3C0C);
-    if (result != 0) {
-        *(s32 *)(result + 0xC) = a0;
-        *(s32 *)(result + 0x10) = a1;
-        *(u8 *)(result + 0x14) = a2;
-        *(u8 *)(result + 0x15) = 0xFF;
-        *(u16 *)(result + 0x16) = a3;
-        *(s32 *)(result + 0x18) = a4;
-        *(u16 *)(a1 + 2) |= 0x20;
+void WriteBattleCameraScriptVariable(s16 variableId, s32 value) {
+    if (variableId >= BATTLE_SCRIPT_BANK_VARIABLE_FIRST) {
+        g_battleCameraScriptVariableBank[BATTLE_SCRIPT_BANK_VARIABLE_LAST - variableId] = value;
+    } else if (variableId < BATTLE_SCRIPT_VARIABLE_BANK_SIZE) {
+        g_battleCameraScriptLocalVariables[variableId] = value;
+    } else if (variableId == BATTLE_CAMERA_SCRIPT_VAR_FLAGS) {
+        g_battleCameraAnimationFlags.value = value;
     }
 }
 
-/**
- * @brief Allocate handler for func_800C3C0C and store six parameters.
- *
- * Similar to func_800C3DD4 but stores a3 at +0x15 instead of 0xFF,
- * and has a 6th argument stored at +0x18 via a4, with a 5th halfword via a4.
- *
- * @param a0 Word stored at handler offset 0xC.
- * @param a1 Word stored at handler offset 0x10; bit 5 set in halfword at a1+2.
- * @param a2 Byte stored at handler offset 0x14.
- * @param a3 Byte stored at handler offset 0x15.
- * @param a4 Halfword stored at handler offset 0x16.
- * @param a5 Word stored at handler offset 0x18.
- */
-void func_800C3E64(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) {
-    u8 *result = func_800B2C58(func_800C3C0C);
-    if (result != 0) {
-        *(s32 *)(result + 0xC) = a0;
-        *(s32 *)(result + 0x10) = a1;
-        *(u8 *)(result + 0x14) = a2;
-        *(u8 *)(result + 0x15) = a3;
-        *(u16 *)(result + 0x16) = a4;
-        *(s32 *)(result + 0x18) = a5;
-        *(u16 *)(a1 + 2) |= 0x20;
-    }
-}
+/* The return-blend instruction requires a free shared task slot and a nonzero duration. */
+s32 ProcessBattleCameraScriptOpcode(s32 opcode, u8 **scriptCursor) {
+    BattleCameraReturnBlendTask *returnBlend;
 
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3EFC);
-
-/**
- * @brief Allocate a handler for func_800C3EFC and store three halfword params.
- *
- * Calls func_800B2C58 with func_800C3EFC as callback. If allocation
- * succeeds, stores a0/a1/a2 as halfwords at offsets 0xC/0xE/0x10
- * and zeros offset 0x12.
- *
- * @param a0 First halfword value.
- * @param a1 Second halfword value.
- * @param a2 Third halfword value.
- */
-void func_800C3F88(s32 a0, s32 a1, s32 a2) {
-    u8 *result = func_800B2C58(func_800C3EFC);
-    if (result != 0) {
-        *(u16 *)(result + 0xC) = a0;
-        *(u16 *)(result + 0xE) = a1;
-        *(u16 *)(result + 0x10) = a2;
-        *(u16 *)(result + 0x12) = 0;
-    }
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C3FE8);
-
-/**
- * @brief Allocate a handler for func_800C3FE8 and store two words + halfword.
- *
- * Calls func_800B2C58 with func_800C3FE8 as callback. If allocation
- * succeeds, stores a0/a1 as words at offsets 0xC/0x10, a2 as halfword
- * at 0x14, and zeros offset 0x16.
- *
- * @param a0 First word value.
- * @param a1 Second word value.
- * @param a2 Halfword value.
- */
-void func_800C40B4(s32 a0, s32 a1, s32 a2) {
-    u8 *result = func_800B2C58(func_800C3FE8);
-    if (result != 0) {
-        *(s32 *)(result + 0xC) = a0;
-        *(s32 *)(result + 0x10) = a1;
-        *(u16 *)(result + 0x14) = a2;
-        *(u16 *)(result + 0x16) = 0;
-    }
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C4114);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C4228);
-
-/**
- * @brief Initialize three battle state globals.
- *
- * Sets D_800F1B70 to 0, D_800F1B74 to 0x10000, and D_800F1B80 to 0.
- */
-void func_800C42DC(void) {
-    D_800F1B70 = 0;
-    *(s32 *)D_800F1B74 = 0x10000;
-    D_800F1B80 = 0;
-}
-
-/**
- * @brief Return the word value at D_800F1B80.
- *
- * @return Current value of D_800F1B80.
- */
-s32 func_800C42FC(void) {
-    return D_800F1B80;
-}
-
-/**
- * @brief Check callback completion and set done flag.
- *
- * Calls sndGetEngineState with the entity. If it returns non-zero (still busy),
- * returns 0. Otherwise, sets the byte at entity->0x14 to 1 and returns 2.
- *
- * @param a0 Entity pointer.
- * @return 0 if busy, 2 if done.
- */
-s32 func_800C430C(s32 a0) {
-    if (sndGetEngineState(a0) != 0) {
+    switch ((u8)opcode) {
+    case BATTLE_CAMERA_OPCODE_START_ANIMATION:
+        StartBattleCameraAnimation(g_battleCameraScriptAnimationCollection, **scriptCursor);
+        (*scriptCursor)++;
         return 0;
-    }
-    *(u8 *)(*(s32 *)(a0 + 0x14)) = 1;
-    return 2;
-}
-
-/**
- * @brief Initialize sound request and register completion callback.
- *
- * Clears the byte at a1, calls sndSetPlaybackAddr to start sound with a1=0,
- * then allocates a handler via func_800B2C58 with func_800C430C as callback,
- * storing a1 pointer at handler offset 0x14.
- *
- * @param a0 Sound request parameter.
- * @param a1 Pointer to completion flag byte.
- */
-void func_800C434C(s32 a0, u8 *a1) {
-    u8 *result;
-    *a1 = 0;
-    sndSetPlaybackAddr(a0, 0);
-    result = func_800B2C58(func_800C430C);
-    *(u8 **)(result + 0x14) = a1;
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C438C);
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C443C);
-
-/**
- * @brief Enqueue a type-1 command to the command table.
- *
- * If the command count (D_800F1B70) is under 15, increments it and
- * writes a 12-byte entry at D_800F1AB0 + count * 12 with type=1,
- * the three byte parameters, and the word parameter.
- *
- * @param a0 Word parameter stored at entry offset 8.
- * @param a1 Byte parameter stored at entry offset 1.
- * @param a2 Byte parameter stored at entry offset 2.
- * @param a3 Byte parameter stored at entry offset 3.
- */
-void func_800C44E4(s32 a0, s32 a1, s32 a2, s32 a3) {
-    s32 count = D_800F1B70;
-    if (count < 15) {
-        u8 *entry;
-        D_800F1B70 = count + 1;
-        entry = (u8 *)&D_800F1AB0[count];
-        entry[0] = 1;
-        entry[1] = a1;
-        entry[2] = a2;
-        entry[3] = a3;
-        *(s32 *)(entry + 8) = a0;
-    }
-}
-
-/**
- * @brief Enqueue a type-2 command to the command table.
- *
- * If the command count (D_800F1B70) is under 15, increments it and
- * writes a 12-byte entry at D_800F1AB0 + count * 12 with type=2
- * and the three byte parameters.
- *
- * @param a0 Byte parameter stored at entry offset 1.
- * @param a1 Byte parameter stored at entry offset 2.
- * @param a2 Byte parameter stored at entry offset 3.
- */
-void func_800C4538(s32 a0, s32 a1, s32 a2) {
-    s32 count = D_800F1B70;
-    if (count < 15) {
-        u8 *entry;
-        D_800F1B70 = count + 1;
-        entry = (u8 *)&D_800F1AB0[count];
-        entry[0] = 2;
-        entry[1] = a0;
-        entry[2] = a1;
-        entry[3] = a2;
-    }
-}
-
-/**
- * @brief Enqueue a type-3 command to the command table and update bitmasks.
- *
- * If the command count (D_800F1B70) is under 15, increments it and
- * writes a 12-byte entry with type=3. Also ORs the arg1 bitmask into
- * both D_800F1B80 and D_800F1B78.
- *
- * @param arg0 Byte parameter stored at entry offset 3.
- * @param arg1 Bitmask stored at entry offset 4 and OR'd into globals.
- * @param arg2 Byte parameter stored at entry offset 1.
- */
-void func_800C4588(s32 arg0, s32 arg1, s32 arg2) {
-    s32 temp_a1;
-    D_800F1AB0_Type *temp_v1;
-
-    temp_a1 = D_800F1B70;
-    if (temp_a1 < 0xF) {
-        D_800F1B70 = temp_a1 + 1;
-        temp_v1 = &D_800F1AB0[temp_a1];
-        temp_v1->unk3 = arg0;
-        temp_v1->unk0 = 3;
-        temp_v1->unk1 = arg2;
-        temp_v1->unk4 = arg1;
-        D_800F1B80 |= arg1;
-        D_800F1B78 |= arg1;
-    }
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C45FC);
-
-/**
- * @brief Wrapper for func_800C443C.
- */
-void func_800C4764(u8 *sequence, s32 arg1, s32 arg2) {
-    func_800C443C(sequence, arg1, arg2);
-}
-
-INCLUDE_ASM("asm/ovl/battle/nonmatchings/bc_object13", func_800C4784);
-
-
-/**
- * @brief Wrapper for func_800C44E4.
- */
-void func_800C47CC(s32 a0, s32 a1, s32 a2, s32 a3) {
-    func_800C44E4(a0, a1, a2, a3);
-}
-
-/**
- * @brief Process animation: call func_800C438C then func_800C44E4.
- *
- * @param a0 Entity pointer (passed as 1st arg to func_800C44E4).
- * @param a1 Animation ID (passed to func_800C438C).
- * @param a2 Parameter (passed as 3rd arg to func_800C44E4).
- * @param a3 Parameter (passed as 4th arg to func_800C44E4).
- */
-void func_800C47EC(s32 a0, s32 a1, s32 a2, s32 a3) {
-    s32 result = func_800C438C(a1);
-    func_800C44E4(a0, result, a2, a3);
-}
-
-/**
- * @brief Look up a table entry and compute a pointer offset.
- *
- * Loads a table pointer from a0->0x84->0x28, reads a halfword at
- * table[a1*2 + 2], and returns table + offset.
- *
- * @param a0 Pointer to structure with nested table.
- * @param a1 Table index.
- * @return Computed pointer as integer.
- */
-s32 func_800C4844(u8 *a0, s32 a1) {
-    u8 *base = *(u8 **)(a0 + 0x84);
-    u8 *table = *(u8 **)(base + 0x28);
-    u16 offset = *(u16 *)(table + a1 * 2 + 2);
-    return (s32)table + offset;
-}
-
-/**
- * @brief Look up table entry and process it.
- *
- * Calls func_800C4844 to get a table entry pointer from a0/a1,
- * then passes it to func_800C443C along with a2 and a3.
- *
- * @param a0 Entity pointer with nested table.
- * @param a1 Table index.
- * @param a2 Processing parameter.
- * @param a3 Processing parameter.
- */
-void func_800C4864(s32 a0, s32 a1, s32 a2, s32 a3) {
-    s32 entry = func_800C4844(a0, a1);
-    func_800C443C(entry, a2, a3);
-}
-
-/**
- * @brief Process animation: call func_800C438C then func_800C4864.
- *
- * @param a0 Entity pointer (passed as 1st arg to func_800C4864).
- * @param a1 Table index (passed as 2nd arg to func_800C4864).
- * @param a2 Parameter (passed as 3rd arg to func_800C4864).
- * @param a3 Animation ID (passed to func_800C438C, result becomes 4th arg).
- */
-void func_800C48A8(s32 a0, s32 a1, s32 a2, s32 a3) {
-    s32 result = func_800C438C(a3);
-    func_800C4864(a0, a1, a2, result);
-}
-
-/**
- * @brief Wrapper for func_800C4588.
- */
-void func_800C4900(s32 a0, s32 a1, s32 a2) {
-    func_800C4588(a0, a1, a2);
-}
-
-/**
- * @brief Process animation: call func_800C438C then func_800C4588.
- *
- * @param a0 Entity pointer (passed as 1st arg to func_800C4588).
- * @param a1 Parameter (passed as 2nd arg to func_800C4588).
- * @param a2 Animation ID (passed to func_800C438C, result becomes 3rd arg).
- */
-void func_800C4920(s32 a0, s32 a1, s32 a2) {
-    s32 result = func_800C438C(a2);
-    func_800C4588(a0, a1, result);
-}
-
-/**
- * @brief Check callback completion and set done flag (duplicate).
- *
- * Same logic as func_800C430C: calls sndGetEngineState, returns 0 if busy,
- * otherwise sets the byte at entity->0x14 to 1 and returns 2.
- *
- * @param a0 Entity pointer.
- * @return 0 if busy, 2 if done.
- */
-s32 func_800C4968(s32 a0) {
-    if (sndGetEngineState(a0) != 0) {
+    case BATTLE_CAMERA_OPCODE_YIELD:
+        return -1;
+    case BATTLE_CAMERA_OPCODE_END:
+        *scriptCursor = NULL;
+        return -1;
+    case BATTLE_CAMERA_OPCODE_SAVE_STATE:
+        SaveBattleCameraState();
+        g_battleTargetProjectionAndCameraFlags &= ~BATTLE_CAMERA_SEQUENCE_CONTROL_FLAG;
         return 0;
+    case BATTLE_CAMERA_OPCODE_START_RETURN_BLEND:
+        returnBlend = AllocateBattleSharedTask(UpdateBattleCameraReturnBlendTask);
+        returnBlend->elapsedFrames = 0;
+        returnBlend->durationFrames = **scriptCursor;
+        (*scriptCursor)++;
+        return 0;
+    case BATTLE_CAMERA_OPCODE_START_ANIMATION_FROM_VARIABLE:
+        StartBattleCameraAnimation(g_battleCameraScriptAnimationCollection, ReadBattleCameraScriptVariable(**scriptCursor));
+        (*scriptCursor)++;
+        return 0;
+    case BATTLE_CAMERA_OPCODE_SET_SEQUENCE_CONTROL:
+        g_battleTargetProjectionAndCameraFlags |= BATTLE_CAMERA_SEQUENCE_CONTROL_FLAG;
+        break;
+    case BATTLE_CAMERA_OPCODE_CLEAR_SEQUENCE_CONTROL:
+        g_battleTargetProjectionAndCameraFlags &= ~BATTLE_CAMERA_SEQUENCE_CONTROL_FLAG;
+        break;
+    case BATTLE_CAMERA_OPCODE_RESET_ANIMATION:
+        g_battleCameraAnimationFlags.value = 0;
+        g_battleCameraReturnBlend = BATTLE_CAMERA_BLEND_COMPLETE;
+        break;
+    case BATTLE_CAMERA_OPCODE_SKIP_BYTE:
+        (*scriptCursor)++;
+        break;
+    default:
+        g_battleCameraAnimationFlags.value = 0;
+        g_battleCameraReturnBlend = BATTLE_CAMERA_BLEND_COMPLETE;
+        *scriptCursor = NULL;
+        return -1;
     }
-    *(u8 *)(*(s32 *)(a0 + 0x14)) = 1;
-    return 2;
+    return 0;
 }
 
-/**
- * @brief Start sound effect and register completion callback.
- *
- * Calls sndCmdE2 to set up the request, sndUploadSampleBank to start
- * the sound with D_800F1B7C as volume, then allocates a handler via
- * func_800B2C58 with func_800C4968 as callback, storing the completion
- * flag pointer.
- *
- * @param a0 Sound request parameter.
- * @param a1 Pointer to completion flag byte.
- */
-void func_800C49A8(s32 a0, u8 *a1) {
-    u8 *result;
-    sndCmdE2(a0);
-    sndUploadSampleBank(a0, *(u8 *)D_800F1B7C);
-    result = func_800B2C58(func_800C4968);
-    *(u8 **)(result + 0x14) = a1;
-    *a1 = 0;
+void UpdateBattleCameraScript(void) {
+    u8 *scriptCursor = g_battleCameraScriptCursor;
+
+    if (scriptCursor != NULL) {
+        g_battleCameraScriptCursor = RunBattleScript(
+            scriptCursor, ProcessBattleCameraScriptOpcode, ReadBattleCameraScriptVariable, WriteBattleCameraScriptVariable
+        );
+    }
 }
 
-/**
- * @brief Wrapper for func_800C4538.
- */
-void func_800C4A00(s32 a0, s32 a1, s32 a2) {
-    func_800C4538(a0, a1, a2);
+union BattleCameraScriptResource {
+    struct {
+        u16 sectionCount;
+        u16 scriptOffset;
+        u16 animationCollectionOffset;
+        u16 endOffset;
+    } header;
+    u8 data[1];
+};
+
+static void SetBattleCameraScriptResource(union BattleCameraScriptResource *resource) {
+    g_battleCameraScriptCursor = &resource->data[resource->header.scriptOffset];
+    g_battleCameraScriptAnimationCollection =
+        (struct BattleCameraAnimationCollection *)&resource->data[resource->header.animationCollectionOffset];
 }
 
-/**
- * @brief Process animation: call func_800C438C then func_800C4538.
- *
- * @param a0 Animation ID (passed to func_800C438C, result becomes 1st arg).
- * @param a1 Entity pointer (passed as 2nd arg to func_800C4538).
- * @param a2 Parameter (passed as 3rd arg to func_800C4538).
- */
-void func_800C4A20(s32 a0, s32 a1, s32 a2) {
-    s32 result = func_800C438C(a0);
-    func_800C4538(result, a1, a2);
+void BindBattleCameraScriptData(u8 *scriptData) {
+    union BattleCameraScriptResource *resource = (union BattleCameraScriptResource *)scriptData;
+
+    SetBattleCameraScriptResource(resource);
+}
+
+void ClearBattleCameraScriptCursor(void) {
+    g_battleCameraScriptCursor = NULL;
+}
+
+typedef struct {
+    SVECTOR alignmentPoint;
+    SVECTOR modelPoint;
+} BattleTargetAlignmentWork;
+
+s32 UpdateBattleTargetAlignmentTask(BattleTaskHeader *taskHeader) {
+    BattleTargetAlignmentTask *task = (BattleTargetAlignmentTask *)taskHeader;
+    BattleTargetAlignmentWork *work = AllocateBattleScratchpad(sizeof(BattleTargetAlignmentWork));
+    s32 targetPointId;
+
+    if (task->firstModelPointId == BATTLE_MODEL_POINT_NONE) {
+        work->alignmentPoint.vx = task->target->pos.vx;
+        work->alignmentPoint.vy = task->target->pos.vy;
+        work->alignmentPoint.vz = task->target->pos.vz;
+    } else {
+        CalculateBattleModelPointWorldPosition(task->actor, task->firstModelPointId & BATTLE_ALIGNMENT_MODEL_POINT_MASK,
+                      task->modelPointFactor, &work->alignmentPoint);
+        if (task->secondModelPointId != BATTLE_MODEL_POINT_NONE) {
+            CalculateBattleModelPointWorldPosition(task->actor, task->secondModelPointId, task->modelPointFactor, &work->modelPoint);
+            work->alignmentPoint.vx = (work->alignmentPoint.vx + work->modelPoint.vx) / 2;
+            work->alignmentPoint.vy = (work->alignmentPoint.vy + work->modelPoint.vy) / 2;
+            work->alignmentPoint.vz = (work->alignmentPoint.vz + work->modelPoint.vz) / 2;
+        }
+    }
+
+    targetPointId = BATTLE_MODEL_POINT_BOTTOM_ANCHOR;
+    if (task->firstModelPointId & BATTLE_ALIGNMENT_USE_TARGET_ANCHOR_F2) {
+        targetPointId = BATTLE_MODEL_POINT_EFFECT_ANCHOR_F2;
+    }
+    CalculateBattleModelPointWorldPosition(task->target, targetPointId, BATTLE_MODEL_POINT_FACTOR_HALF_BONE, &work->modelPoint);
+    task->target->mtx.t[0] -= (u32)(work->modelPoint.vx - work->alignmentPoint.vx);
+    task->target->mtx.t[1] -= (u32)(work->modelPoint.vy - work->alignmentPoint.vy);
+    task->target->mtx.t[2] -= (u32)(work->modelPoint.vz - work->alignmentPoint.vz);
+    ReleaseBattleScratchpad(sizeof(BattleTargetAlignmentWork));
+
+    if (--task->remainingFrames == 0) {
+        task->target->stateFlags.fields.secondaryFlags &= ~BATTLE_SLOT_FLAG2_TARGET_MOVEMENT;
+        return BATTLE_TASK_FINISHED;
+    }
+    return BATTLE_TASK_RUNNING;
+}
+
+void StartBattleTargetAlignmentToModelPoint(BattleEffectSlot *actor, BattleEffectSlot *target,
+    s32 firstModelPointId, s32 modelPointFactor, s32 durationFrames) {
+    BattleTargetAlignmentTask *task = AllocateBattleSharedTask(UpdateBattleTargetAlignmentTask);
+
+    if (task != NULL) {
+        task->actor = actor;
+        task->target = target;
+        task->firstModelPointId = firstModelPointId;
+        task->secondModelPointId = BATTLE_MODEL_POINT_NONE;
+        task->modelPointFactor = modelPointFactor;
+        task->remainingFrames = durationFrames;
+        target->stateFlags.fields.secondaryFlags |= BATTLE_SLOT_FLAG2_TARGET_MOVEMENT;
+    }
+}
+
+void StartBattleTargetAlignmentToModelPointMidpoint(BattleEffectSlot *actor, BattleEffectSlot *target,
+    s32 firstModelPointId, s32 secondModelPointId, s32 modelPointFactor, s32 durationFrames) {
+    BattleTargetAlignmentTask *task = AllocateBattleSharedTask(UpdateBattleTargetAlignmentTask);
+
+    if (task != NULL) {
+        task->actor = actor;
+        task->target = target;
+        task->firstModelPointId = firstModelPointId;
+        task->secondModelPointId = secondModelPointId;
+        task->modelPointFactor = modelPointFactor;
+        task->remainingFrames = durationFrames;
+        target->stateFlags.fields.secondaryFlags |= BATTLE_SLOT_FLAG2_TARGET_MOVEMENT;
+    }
+}
+
+typedef struct {
+    BattleTaskHeader header;
+    s16 startAmplitude;
+    s16 endAmplitude;
+    s16 durationFrames;
+    s16 elapsedFrames;
+} BattleVerticalCameraShakeTask;
+
+s32 UpdateBattleVerticalCameraShakeTask(BattleTaskHeader *taskHeader) {
+    BattleTaskHeader *header = taskHeader;
+    BattleVerticalCameraShakeTask *task = (BattleVerticalCameraShakeTask *)header;
+    SVECTOR *translationOffset;
+    s32 progress;
+    s32 amplitudeDelta;
+    s32 amplitude;
+
+    progress = (task->elapsedFrames * ONE) / task->durationFrames;
+    amplitudeDelta = (task->endAmplitude - task->startAmplitude) * progress;
+    translationOffset = &g_battleCameraTranslationOffset;
+    amplitude = (u16)task->startAmplitude + (amplitudeDelta >> BATTLE_ANIM_INTERPOLATION_SHIFT);
+    translationOffset->vy = amplitude;
+
+    if (task->elapsedFrames & 1) {
+        translationOffset->vy = -amplitude;
+    }
+
+    return ++task->elapsedFrames >= task->durationFrames ? BATTLE_TASK_FINISHED : BATTLE_TASK_RUNNING;
+}
+
+void StartBattleVerticalCameraShake(s32 startAmplitude, s32 endAmplitude, s32 durationFrames) {
+    BattleVerticalCameraShakeTask *task = AllocateBattleSharedTask(UpdateBattleVerticalCameraShakeTask);
+
+    if (task != NULL) {
+        task->startAmplitude = startAmplitude;
+        task->endAmplitude = endAmplitude;
+        task->durationFrames = durationFrames;
+        task->elapsedFrames = 0;
+    }
+}
+
+s32 UpdateBattleEntityApproachXZTask(BattleTaskHeader *taskHeader) {
+    BattleTaskHeader *header = taskHeader;
+    BattleApproachTask *task = (BattleApproachTask *)header;
+    s32 progress;
+
+    progress = (++task->elapsedFrames * ONE) / task->durationFrames;
+    task->actor->pos.vx = task->actor->basePosition.vx +
+        (((task->target->pos.vx - task->actor->basePosition.vx) * progress) >> BATTLE_ANIM_INTERPOLATION_SHIFT);
+    task->actor->pos.vz = task->actor->basePosition.vz +
+        (((task->target->pos.vz - task->actor->basePosition.vz) * progress) >> BATTLE_ANIM_INTERPOLATION_SHIFT);
+
+    if (task->elapsedFrames >= task->durationFrames) {
+        task->actor->basePosition.vx = task->actor->pos.vx;
+        task->actor->basePosition.vz = task->actor->pos.vz;
+        return BATTLE_TASK_FINISHED;
+    }
+    return BATTLE_TASK_RUNNING;
+}
+
+void StartBattleEntityApproachXZ(BattleEffectSlot *actor, BattleEffectSlot *target, s32 durationFrames) {
+    BattleApproachTask *task = AllocateBattleSharedTask(UpdateBattleEntityApproachXZTask);
+
+    if (task != NULL) {
+        task->actor = actor;
+        task->target = target;
+        task->durationFrames = durationFrames;
+        task->elapsedFrames = 0;
+    }
+}
+
+static s32 UpdateBattleFootstepEffectScript(BattleTaskHeader *taskHeader) {
+    BattleFootstepEffectScriptTask *footstepTask;
+    BattleFootstepEffectWork *footstepWork;
+    s32 soundPan;
+    s32 soundEffectId;
+    u8 scriptCommand;
+
+    footstepTask = GetBattleFootstepEffectScriptTask(taskHeader);
+    footstepTask->currentFrame++;
+
+    scriptCommand = *footstepTask->script;
+
+    if (footstepTask->currentFrame == (scriptCommand & BATTLE_FOOTSTEP_SCRIPT_FRAME_MASK)) {
+        footstepWork = AllocateBattleScratchpad(sizeof(BattleFootstepEffectWork));
+
+        if (!(scriptCommand & BATTLE_FOOTSTEP_SCRIPT_SKIP_SPRITE)) {
+            footstepWork->spriteParams.fields.spriteEffectId = BATTLE_FOOTSTEP_SPRITE_ID;
+            footstepWork->spriteParams.fields.rotation = 0;
+            footstepWork->spriteParams.fields.scaleAndMirror = footstepTask->spriteScale;
+            footstepWork->spriteParams.fields.clutOverride = 0;
+
+            SpawnBattleSpriteAnimAtBone(
+                footstepTask->slot,
+                footstepTask->modelPointId,
+                BATTLE_SPRITE_ANCHOR_GROUND_LEVEL,
+                &footstepWork->spriteParams
+            );
+        }
+
+        if (!(scriptCommand & BATTLE_FOOTSTEP_SCRIPT_SKIP_SOUND)) {
+            CalculateBattleModelPointWorldPosition(
+                footstepTask->slot,
+                footstepTask->modelPointId,
+                0,
+                &footstepWork->position
+            );
+
+            footstepWork->position.vy = 0;
+
+            soundPan = CalculateBattlePositionalSoundPan(&footstepWork->position);
+
+            if (footstepTask->flags & BATTLE_FOOTSTEP_FLAG_ALTERNATE_SOUND) {
+                soundEffectId = BATTLE_FOOTSTEP_SOUND_ID_ALTERNATE;
+            } else {
+                soundEffectId = BATTLE_FOOTSTEP_SOUND_ID_DEFAULT;
+            }
+
+            QueueBattleSharedSoundEffect(soundEffectId, 0, soundPan);
+        }
+
+        ReleaseBattleScratchpad(sizeof(BattleFootstepEffectWork));
+
+        if (*++GetBattleFootstepEffectScriptTask(taskHeader)->script == BATTLE_FOOTSTEP_SCRIPT_END) {
+            return BATTLE_TASK_FINISHED;
+        }
+    }
+
+    return BATTLE_TASK_RUNNING;
+}
+
+u8 *StartBattleFootstepEffectScript(
+    BattleEffectSlot *slot,
+    s32 footstepFlags,
+    s32 modelPointId,
+    u8 *footstepScript
+) {
+    BattleFootstepEffectScriptTask *footstepTask;
+
+    footstepTask = AllocateBattleSharedTask(UpdateBattleFootstepEffectScript);
+
+    if (footstepTask != 0) {
+        footstepTask->slot = slot;
+        footstepTask->flags = footstepFlags;
+        footstepTask->modelPointId = modelPointId;
+        footstepTask->script = footstepScript;
+        footstepTask->currentFrame = 0;
+        footstepTask->spriteScale = (NextSharedRandom15Bit() & BATTLE_FOOTSTEP_SPRITE_SCALE_RANDOM_MASK) + BATTLE_FOOTSTEP_SPRITE_SCALE_MIN;
+    }
+
+    while (*footstepScript++ != BATTLE_FOOTSTEP_SCRIPT_END) {
+    }
+
+    return footstepScript;
+}
+
+void InitializeBattleSoundQueue(void) {
+    g_battleSoundCommandCount = 0;
+    g_battleSoundNextBankVoiceMask = BATTLE_SOUND_FIRST_BANK_VOICE_MASK;
+    g_battleSoundActiveMaskAndFlags = 0;
+}
+
+s32 GetBattleSoundActiveMaskAndFlags(void) {
+    return g_battleSoundActiveMaskAndFlags;
+}
+
+static s32 UpdateBattleCommonSampleBankUploadTask(BattleTaskHeader *taskHeader) {
+    BattleSampleBankUploadCompletionTask *task = (BattleSampleBankUploadCompletionTask *)taskHeader;
+    if (sndGetEngineState() != 0) {
+        return BATTLE_TASK_RUNNING;
+    }
+    *task->uploadComplete = BATTLE_SAMPLE_BANK_UPLOAD_COMPLETE;
+    return BATTLE_TASK_FINISHED;
+}
+
+void StartBattleCommonSampleBankUpload(SndBankDesc *sampleBank, u8 *uploadComplete) {
+    BattleSampleBankUploadCompletionTask *task;
+
+    *uploadComplete = BATTLE_SAMPLE_BANK_UPLOAD_PENDING;
+    sndUploadBattleCommonSampleBank(sampleBank, 0);
+    task = AllocateBattleSharedTask(UpdateBattleCommonSampleBankUploadTask);
+    task->uploadComplete = uploadComplete;
+}
+
+s32 CalculateBattlePositionalSoundPan(SVECTOR *worldPosition) {
+    BattleSoundPanProjection *projection;
+    s32 soundPan;
+
+    projection = AllocateBattleScratchpad(sizeof(BattleSoundPanProjection));
+
+    LoadBattleCameraMatrixToGTE();
+
+    RotTransPers(
+        worldPosition,
+        &projection->screenPosition.packed,
+        &projection->depthCue,
+        &projection->projectionFlags
+    );
+
+    soundPan =
+        ((projection->screenPosition.coordinates.x -
+          BATTLE_SOUND_PAN_SCREEN_CENTER_X) *
+         BATTLE_SOUND_PAN_SPAN) /
+        BATTLE_SOUND_PAN_SCREEN_WIDTH +
+        BATTLE_SFX_CENTER_PAN;
+
+    if (soundPan < BATTLE_SOUND_PAN_MIN) {
+        soundPan = BATTLE_SOUND_PAN_MIN;
+    } else if (soundPan > BATTLE_SOUND_PAN_MAX) {
+        soundPan = BATTLE_SOUND_PAN_MAX;
+    }
+
+    ReleaseBattleScratchpad(sizeof(BattleSoundPanProjection));
+
+    return soundPan;
+}
+
+static void EnqueueBattleBankSoundEffect(u8 *soundData, s32 keyOnMask, s32 pan) {
+    BattleSoundQueueEntry *entry;
+    s32 entryIndex;
+    s32 bankVoiceMask;
+    s32 combinedKeyOnMask;
+
+    if ((g_battleSoundQueuedKeyOnMask & keyOnMask) == 0) {
+        entryIndex = g_battleSoundCommandCount;
+
+        if (entryIndex < BATTLE_SOUND_QUEUE_ENTRY_LIMIT) {
+            g_battleSoundCommandCount = entryIndex + 1;
+            entry = &g_battleSoundCommandQueue[entryIndex];
+
+            entry->type = BATTLE_SOUND_QUEUE_TYPE_BANK_EFFECT;
+
+            bankVoiceMask = g_battleSoundNextBankVoiceMask;
+            combinedKeyOnMask = keyOnMask | bankVoiceMask;
+
+            entry->keyOnMask = combinedKeyOnMask;
+            g_battleSoundActiveMaskAndFlags |= combinedKeyOnMask;
+            g_battleSoundQueuedKeyOnMask |= entry->keyOnMask;
+
+            g_battleSoundNextBankVoiceMask =
+                bankVoiceMask == BATTLE_SOUND_LAST_BANK_VOICE_MASK ?
+                    BATTLE_SOUND_FIRST_BANK_VOICE_MASK :
+                    (s32)((u32)bankVoiceMask << 1);
+
+            entry->pan = pan;
+            entry->data.soundData = soundData;
+        }
+    }
+}
+
+static void EnqueueBattleSoundStream(s32 streamBankAddress, s32 pan, s32 streamReverb, s32 streamVolume) {
+    s32 count = g_battleSoundCommandCount;
+    if (count < BATTLE_SOUND_QUEUE_ENTRY_LIMIT) {
+        BattleSoundQueueEntry *entry;
+        g_battleSoundCommandCount = count + 1;
+        entry = &g_battleSoundCommandQueue[count];
+        entry->type = BATTLE_SOUND_QUEUE_TYPE_STREAM;
+        entry->pan = pan;
+        entry->streamReverb = streamReverb;
+        entry->parameter.streamVolume = streamVolume;
+        entry->data.address = streamBankAddress;
+    }
+}
+
+static void EnqueueBattlePreloadedSoundStream(s32 pan, s32 streamReverb, s32 streamVolume) {
+    s32 count = g_battleSoundCommandCount;
+    if (count < BATTLE_SOUND_QUEUE_ENTRY_LIMIT) {
+        BattleSoundQueueEntry *entry;
+        g_battleSoundCommandCount = count + 1;
+        entry = &g_battleSoundCommandQueue[count];
+        entry->type = BATTLE_SOUND_QUEUE_TYPE_PRELOADED_STREAM;
+        entry->pan = pan;
+        entry->streamReverb = streamReverb;
+        entry->parameter.streamVolume = streamVolume;
+    }
+}
+
+static void EnqueueBattleSharedSoundEffect(s32 soundEffectId, s32 keyOnMask, s32 pan) {
+    s32 count;
+    BattleSoundQueueEntry *entry;
+
+    count = g_battleSoundCommandCount;
+    if (count < BATTLE_SOUND_QUEUE_ENTRY_LIMIT) {
+        g_battleSoundCommandCount = count + 1;
+        entry = &g_battleSoundCommandQueue[count];
+        entry->parameter.soundEffectId = soundEffectId;
+        entry->type = BATTLE_SOUND_QUEUE_TYPE_SHARED_EFFECT;
+        entry->pan = pan;
+        entry->keyOnMask = keyOnMask;
+        g_battleSoundActiveMaskAndFlags |= keyOnMask;
+        g_battleSoundQueuedKeyOnMask |= keyOnMask;
+    }
+}
+
+void ProcessBattleSoundCommandQueue(void) {
+    BattleSoundQueueEntry *entry;
+    s32 entryIndex;
+    s32 keyOnMask;
+    s32 queuedKeyOnMask;
+
+    entry = g_battleSoundCommandQueue;
+
+    for (entryIndex = 0; entryIndex < g_battleSoundCommandCount; entryIndex++) {
+        switch (entry->type) {
+        case BATTLE_SOUND_QUEUE_TYPE_BANK_EFFECT:
+            sndPlayBankSfx(
+                entry->data.address,
+                entry->keyOnMask,
+                entry->pan,
+                BATTLE_SFX_DEFAULT_VOLUME
+            );
+            break;
+
+        case BATTLE_SOUND_QUEUE_TYPE_STREAM:
+            sndCmdE4(entry->parameter.streamVolume);
+            sndCmdE0(
+                entry->data.address,
+                entry->pan,
+                entry->streamReverb
+            );
+            break;
+
+        case BATTLE_SOUND_QUEUE_TYPE_PRELOADED_STREAM:
+            sndCmdE4(entry->parameter.streamVolume);
+            sndCmdED(
+                entry->pan,
+                entry->streamReverb
+            );
+            break;
+
+        case BATTLE_SOUND_QUEUE_TYPE_SHARED_EFFECT:
+            sndPlaySfx(
+                entry->parameter.soundEffectId,
+                entry->keyOnMask,
+                entry->pan,
+                BATTLE_SFX_DEFAULT_VOLUME
+            );
+            break;
+        }
+
+        entry++;
+    }
+
+    g_battleSoundCommandCount = 0;
+    keyOnMask = sndGatherKeyOnMask();
+    queuedKeyOnMask = g_battleSoundQueuedKeyOnMask;
+    g_battleSoundQueuedKeyOnMask = 0;
+
+    g_battleSoundActiveMaskAndFlags =
+        (g_battleSoundActiveMaskAndFlags & BATTLE_SOUND_REVERB_ACTIVE_FLAG) |
+        queuedKeyOnMask |
+        (keyOnMask & BATTLE_SOUND_KEY_ON_MASK);
+}
+
+void QueueBattleBankSoundEffect(u8 *soundData, s32 keyOnMask, s32 pan) {
+    EnqueueBattleBankSoundEffect(soundData, keyOnMask, pan);
+}
+
+void QueueBattleBankSoundEffectAtPosition(u8 *soundData, s32 keyOnMask, SVECTOR *worldPosition) {
+    s32 pan = CalculateBattlePositionalSoundPan(worldPosition);
+    EnqueueBattleBankSoundEffect(soundData, keyOnMask, pan);
+}
+
+
+void QueueBattleSoundStream(s32 streamBankAddress, s32 pan, s32 streamReverb, s32 streamVolume) {
+    EnqueueBattleSoundStream(streamBankAddress, pan, streamReverb, streamVolume);
+}
+
+void QueueBattleSoundStreamAtPosition(s32 streamBankAddress, SVECTOR *worldPosition, s32 streamReverb, s32 streamVolume) {
+    s32 pan = CalculateBattlePositionalSoundPan(worldPosition);
+    EnqueueBattleSoundStream(streamBankAddress, pan, streamReverb, streamVolume);
+}
+
+u8 *GetBattleEntitySoundEffectData(BattleEffectSlot *slot, s32 soundEffectId) {
+    BattleSoundEffectTable *table = slot->modelResource->soundEffectTable;
+    return (u8 *)table + table->soundEffectOffsets[soundEffectId];
+}
+
+void QueueBattleEntitySoundEffect(BattleEffectSlot *slot, s32 soundEffectId, s32 keyOnMask, s32 pan) {
+    u8 *soundData = GetBattleEntitySoundEffectData(slot, soundEffectId);
+    EnqueueBattleBankSoundEffect(soundData, keyOnMask, pan);
+}
+
+void QueueBattleEntitySoundEffectAtPosition(BattleEffectSlot *slot, s32 soundEffectId, s32 keyOnMask, SVECTOR *worldPosition) {
+    s32 pan = CalculateBattlePositionalSoundPan(worldPosition);
+    QueueBattleEntitySoundEffect(slot, soundEffectId, keyOnMask, pan);
+}
+
+void QueueBattleSharedSoundEffect(s32 soundEffectId, s32 keyOnMask, s32 pan) {
+    EnqueueBattleSharedSoundEffect(soundEffectId, keyOnMask, pan);
+}
+
+void QueueBattleSharedSoundEffectAtPosition(s32 soundEffectId, s32 keyOnMask, SVECTOR *worldPosition) {
+    s32 pan = CalculateBattlePositionalSoundPan(worldPosition);
+    EnqueueBattleSharedSoundEffect(soundEffectId, keyOnMask, pan);
+}
+
+s32 UpdateBattleSampleBankUploadTask(BattleTaskHeader *taskHeader) {
+    BattleSampleBankUploadCompletionTask *task = (BattleSampleBankUploadCompletionTask *)taskHeader;
+    if (sndGetEngineState() != 0) {
+        return BATTLE_TASK_RUNNING;
+    }
+    *task->uploadComplete = BATTLE_SAMPLE_BANK_UPLOAD_COMPLETE;
+    return BATTLE_TASK_FINISHED;
+}
+
+void StartBattleSampleBankUpload(u8 *sampleBank, u8 *uploadComplete) {
+    BattleSampleBankUploadCompletionTask *task;
+
+    sndCmdE2();
+    sndUploadSampleBank(sampleBank, g_battleSampleBankSlot);
+    task = AllocateBattleSharedTask(UpdateBattleSampleBankUploadTask);
+    task->uploadComplete = uploadComplete;
+    *uploadComplete = BATTLE_SAMPLE_BANK_UPLOAD_PENDING;
+}
+
+void QueueBattlePreloadedSoundStream(s32 pan, s32 streamReverb, s32 streamVolume) {
+    EnqueueBattlePreloadedSoundStream(pan, streamReverb, streamVolume);
+}
+
+void QueueBattlePreloadedSoundStreamAtPosition(SVECTOR *worldPosition, s32 streamReverb, s32 streamVolume) {
+    s32 pan = CalculateBattlePositionalSoundPan(worldPosition);
+    EnqueueBattlePreloadedSoundStream(pan, streamReverb, streamVolume);
 }

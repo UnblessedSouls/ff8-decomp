@@ -22,15 +22,15 @@ void func_801A172C(EffectEntity *entity, BattleSpriteAnim *anim,
     m.t[0] = entity->pos.vx;
     m.t[1] = 0;
     m.t[2] = entity->pos.vz;
-    CompMatrix(&D_800F02C8, &m, &m);
+    CompMatrix(&g_battleCameraMatrix, &m, &m);
     SetRotMatrix(&m);
     SetTransMatrix(&m);
-    prim = func_800B3698(sizeof(BattleSpritePrim));
+    prim = AllocateBattleScratchpad(sizeof(BattleSpritePrim));
     head = &g_effectPrimCursor;
     prim->anim = anim;
     prim->frame = 0;
     prim->flags = BATTLE_SPRITE_FLAG_COLOUR;
-    prim->colour = *colour;
-    *head = func_800C9E10(prim, D_800FA5E8->ot, 2, *head);
-    func_800B36B8(sizeof(BattleSpritePrim));
+    prim->colour.channels = *colour;
+    *head = RenderBattleSpriteAnimationFrame(prim, GetBattleGraphics()->ot, 2, *head);
+    ReleaseBattleScratchpad(sizeof(BattleSpritePrim));
 }

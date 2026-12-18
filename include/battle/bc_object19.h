@@ -1,17 +1,24 @@
 #ifndef BATTLE_BC_OBJECT19_H
 #define BATTLE_BC_OBJECT19_H
 
-#include "common.h"
+#include "battle/bc_object20.h"
 
 /**
  * @file
- * @brief Battle scratchpad control bits.
+ * @brief Battle Item, Draw, Magic submenu entry points and GF submenu initialization.
  */
 
-/** @brief Set bit 14 of the scratchpad control halfword at @c 0x1F8003AE. */
-void func_800D8A78(void);
-
-/** @brief Set bit 13 of the scratchpad control halfword at @c 0x1F8003AE. */
-void func_800D8A94(void);
+BattleCommandArgument *GetBattleItemList(s32 partySlotIndex);
+BattleCommandArgument *GetBattlePartyMagicList(s32 partySlotIndex);
+void OpenBattleMagicSubmenu(s32 partySlotIndex, s32 submenuMode, s32 entryCount, s32 castCount,
+                            BattleSubmenuEntryProvider getEntries);
+void OpenBattleItemSubmenu(s32 partySlotIndex, s32 submenuMode, s32 entryCount, BattleSubmenuEntryProvider getEntries);
+void InitializeBattleDoubleItemSubmenu(s32 partySlotIndex, s32 submenuMode, s32 entryCount,
+                                       BattleSubmenuEntryProvider getEntries);
+void InitializeBattleGfSubmenu(s32 partySlotIndex, s32 submenuMode, s32 entryCount,
+                               BattleSubmenuEntryProvider getEntries);
+void InitializeBattleDrawMenu(s32 partySlotIndex, s32 commandId, s32 targetInfo, s32 commandFlags);
+void RequestBattleDrawMarkerRefresh(void);
+void RequestBattleDrawOptionCacheRefresh(void);
 
 #endif /* BATTLE_BC_OBJECT19_H */

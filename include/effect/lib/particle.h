@@ -264,7 +264,7 @@ typedef struct {
 
 /** @brief The entity of the script that builds and draws the list. */
 typedef struct {
-    /* 0x000 */ u8 pad000[0xC];   /**< The @ref EffectEntity the engine steps. */
+    /* 0x000 */ BattleTaskHeader header;
     /* 0x00C */ EffectAnimSet *animSet;
     /* 0x010 */ EffectModel *model;
     /* 0x014 */ u8 pad014[0x2A - 0x14];

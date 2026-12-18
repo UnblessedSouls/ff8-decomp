@@ -133,8 +133,8 @@ static u8 *drawGauge(P_TAG *ot, void *pkt, s32 idx, u32 color) {
         }
         x = originX;
         y = originY;
-        p = drawIcon(ot, p, ICON_GAUGE_LEFT_CAP, x + 8, y, color);
-        p = drawIcon(ot, p, ICON_GAUGE_RIGHT_CAP, x + gauge->width + 8, y, color);
+        p = (ModeSprt *)DrawIcon(ot, (u8 *)p, ICON_GAUGE_LEFT_CAP, x + 8, y, color);
+        p = (ModeSprt *)DrawIcon(ot, (u8 *)p, ICON_GAUGE_RIGHT_CAP, x + gauge->width + 8, y, color);
         tw = (DR_TWIN *)p;
         setTexWindowOff(tw);
         addPrimFast(ot, tw);

@@ -461,9 +461,9 @@ s32 UpdateDebugMenu(void) {
     PrintDebugText(text, g_debugMenuValueText[DEBUG_MENU_SQUALL_FB]);
     if (g_gameState.mainData.countdownTimer != 0) {
         setCountdownPosition(32, 32);
-        g_battleConfig.unk2 |= BATTLE_FLAG_COUNTDOWN;
+        g_battleConfig.battleFlags |= BATTLE_FLAG_COUNTDOWN;
     } else {
-        g_battleConfig.unk2 &= ~BATTLE_FLAG_COUNTDOWN;
+        g_battleConfig.battleFlags &= ~BATTLE_FLAG_COUNTDOWN;
     }
     cursor = (DebugSprite *)getScratchAddr(0);
     cursor->x = 0;

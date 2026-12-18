@@ -229,14 +229,14 @@ s32 sndGetSeqPosition(void) {
  * @brief Sends SPU command 0x20 (play sound effect) with voice and playback parameters.
  * @param voiceMask Voice index, masked to 10 bits (0-1023).
  * @param addr SPU address/offset, masked to 24 bits.
- * @param volume Volume or envelope parameter, masked to 8 bits.
- * @param pan Pan or pitch parameter, masked to 7 bits (0-127).
+ * @param pan Stereo pan, masked to 8 bits (0x80 is center).
+ * @param volume Volume, masked to 7 bits (0x7F is full volume).
  */
-void sndPlaySfx(s32 voiceMask, s32 addr, s32 volume, s32 pan) {
+void sndPlaySfx(s32 voiceMask, s32 addr, s32 pan, s32 volume) {
     g_sndCmdArgs[0] = voiceMask & 0x3FF;
     g_sndCmdArgs[1] = addr & 0xFFFFFF;
-    g_sndCmdArgs[2] = volume & 0xFF;
-    g_sndCmdArgs[3] = pan & 0x7F;
+    g_sndCmdArgs[2] = pan & 0xFF;
+    g_sndCmdArgs[3] = volume & 0x7F;
     func_8001A1E8(0x20);
 }
 
@@ -249,19 +249,19 @@ void sndPlaySfx(s32 voiceMask, s32 addr, s32 volume, s32 pan) {
  *
  * @param bank Sound bank address to validate and play.
  * @param addr SPU address/offset, masked to 24 bits.
- * @param volume Volume or envelope parameter, masked to 8 bits.
- * @param pan Pan or pitch parameter, masked to 7 bits (0-127).
+ * @param pan Stereo pan, masked to 8 bits (0x80 is center).
+ * @param volume Volume, masked to 7 bits (0x7F is full volume).
  * @return @p bank on success, non-zero error code on validation failure.
  */
-s32 sndPlayBankSfx(s32 bank, s32 addr, s32 volume, s32 pan) {
+s32 sndPlayBankSfx(s32 bank, s32 addr, s32 pan, s32 volume) {
     s32 result = sndValidateBank(bank);
     if (result != 0) {
         return result;
     }
     g_sndCmdArgs[0] = bank;
     g_sndCmdArgs[1] = addr & 0xFFFFFF;
-    g_sndCmdArgs[2] = volume & 0xFF;
-    g_sndCmdArgs[3] = pan & 0x7F;
+    g_sndCmdArgs[2] = pan & 0xFF;
+    g_sndCmdArgs[3] = volume & 0x7F;
     func_8001A1E8(0x24);
     return bank;
 }
@@ -1005,28 +1005,27 @@ s32 sndUploadBank(SndBankDesc *desc, s32 arg1) {
     return result;
 }
 
-/**
- * @brief Configure audio playback address based on sound structure state.
- *
- * If the sound structure has active fields (field04|field1C nonzero) and
- * field00 bit 10 is set, uses address 0x3D000; otherwise uses 0x5D000.
- * Calls func_800148B0 with the determined address and level 0xB0.
- *
- * @param arg0 First parameter (passed through to func_800148B0).
- * @param arg1 Second parameter (passed through to func_800148B0).
- */
-void sndSetPlaybackAddr(s32 arg0, s32 arg1) {
-    SoundMusicConfig *ptr = g_sndSeqState;
-    s32 addr = 0x5D000;
-    if ((ptr->unk04 | ptr->unk1C) && (ptr->unk00 & 0x400)) {
-        addr = 0x3D000;
+enum {
+    SND_BATTLE_COMMON_INSTRUMENT_BASE = 0xB0,
+    SND_BATTLE_COMMON_SPU_ADDRESS = 0x5D000,
+    SND_BATTLE_COMMON_ALTERNATE_SPU_ADDRESS = 0x3D000,
+    SND_SEQUENCE_ALTERNATE_BANK_FLAG = 0x400
+};
+
+void sndUploadBattleCommonSampleBank(SndBankDesc *sampleBank, s32 waitForDma) {
+    SoundMusicConfig *sequence = g_sndSeqState;
+    s32 spuAddress = SND_BATTLE_COMMON_SPU_ADDRESS;
+    u32 *bankWords = (u32 *)sampleBank;
+
+    if ((sequence->unk04 | sequence->unk1C) && (sequence->unk00 & SND_SEQUENCE_ALTERNATE_BANK_FLAG)) {
+        spuAddress = SND_BATTLE_COMMON_ALTERNATE_SPU_ADDRESS;
     }
-    func_800148B0(arg0, arg1, 0xB0, addr);
+    func_800148B0(bankWords, waitForDma, SND_BATTLE_COMMON_INSTRUMENT_BASE, spuAddress);
 }
 
 /**
  * @brief Clears matching bank-ID entries and uploads a sound bank (variant of
- *        func_80014190 with a different SPU address/level set).
+ *        LoadSoundBankIntoUpperSpuSlot with a different SPU address/level set).
  *
  * Scans the 6-entry bank-ID table @c D_80074EB8 and zeroes every slot whose
  * value equals @c a0->bankId. Then, based on @p a1, selects an SPU transfer
@@ -1039,7 +1038,7 @@ void sndSetPlaybackAddr(s32 arg0, s32 arg1) {
  * @param mode Mode selector (1, 2, or default) choosing the SPU address/level.
  * @param arg2 Passthrough parameter forwarded to @c func_800148B0.
  */
-void func_80014094(SndBankDesc *desc, s32 mode, s32 arg2) {
+void LoadSoundBankIntoLowerSpuSlot(SndBankDesc *desc, s32 mode, s32 arg2) {
     SndBankDesc *p = desc;
     u32 i;
     s32 *q;
@@ -1095,7 +1094,7 @@ void func_80014094(SndBankDesc *desc, s32 mode, s32 arg2) {
  * @param mode Mode selector (1, 2, or default) choosing the SPU address/level.
  * @param arg2 Passthrough parameter forwarded to @c func_800148B0.
  */
-void func_80014190(SndBankDesc *desc, s32 mode, s32 arg2) {
+void LoadSoundBankIntoUpperSpuSlot(SndBankDesc *desc, s32 mode, s32 arg2) {
     SndBankDesc *p = desc;
     u32 i;
     s32 vol;
@@ -1108,7 +1107,7 @@ void func_80014190(SndBankDesc *desc, s32 mode, s32 arg2) {
 
     /* The selected SPU address reuses the now-dead loop counter i: in the
        original it shares $a3 with the counter, so one variable carries both
-       (the twin func_80014094 instead frees $a3 via its trailing pointer
+       (the twin LoadSoundBankIntoLowerSpuSlot instead frees $a3 via its trailing pointer
        read). Without the reuse the loop counter and array pointer swap
        registers. */
     switch (mode) {

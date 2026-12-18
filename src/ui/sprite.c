@@ -42,7 +42,7 @@ extern SpriteTable g_portraitsTable;
 }
 
 // Constructs three images of the party members names and places the image bytes in out
-void func_80037308(NameFont *font, NameStrip out[PARTY_SLOT_COUNT])
+void BuildBattlePartyNameImageStrips(NameFont *font, NameStrip out[PARTY_SLOT_COUNT])
 {
     u8 scratch[SCRATCH_USED];
     u8 *widths;

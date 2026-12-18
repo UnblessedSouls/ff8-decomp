@@ -4,6 +4,7 @@
  */
 #include "common.h"
 #include "effect.h"
+#include "battle/bc_object12.h"
 #include "psxsdk/libc.h"
 #include "psxsdk/inline_c.h"
 #include "effect/lib/entity.h"
@@ -24,14 +25,14 @@ void effectReleaseWait(EffectEntity *entity) {
  * model.
  *
  * @param pool   Task pool to allocate from.
- * @param task   Per-frame step to install on the new entity.
+ * @param callback Per-frame step to install on the new entity.
  * @param stride Total size of the allocation, header included.
  * @param owner  Parent entity, or NULL for a root.
  * @return The new entity, or NULL if the pool is full.
  */
-void *effectSpawnTask(void *pool, void *task, s32 stride,
+void *effectSpawnTask(struct BattleTaskPool *pool, BattleTaskCallback callback, s32 stride,
                       EffectEntity *owner) {
-    EffectEntity *node = func_800B2A84(pool, task);
+    EffectEntity *node = AllocateAndAppendBattleTask(pool, callback);
     s32 *clear;
     s32 words;
     s32 i;
@@ -68,22 +69,22 @@ void *effectSpawnTask(void *pool, void *task, s32 stride,
         owner->wait++;
         node->unk02C = node->animSet->anims[node->unk02A].unk000;
         node->unk02D =
-            node->animSet->anims[node->unk02A].parts[node->unk02B].unk000;
+            node->animSet->anims[node->unk02A].parts[node->unk02B].primary.slotIndex;
     }
     return node;
 }
 
 /** @brief Cache the battle slot's two anchor points and their midpoint. */
 void effectCacheSlotAnchors(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->unk02D];
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->unk02D];
     SVECTOR top;
     SVECTOR bottom;
 
-    if (!(slot->flags & BATTLE_SLOT_FLAG_UNK02)) {
+    if (!(slot->stateFlags.fields.flags & BATTLE_SLOT_FLAG_ACTIVE)) {
         return;
     }
-    func_800B3960(slot, 0xF0, 0, &top);
-    func_800B3960(slot, 0xF1, 0, &bottom);
+    CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_EFFECT_ANCHOR_F0, 0, &top);
+    CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_BOTTOM_ANCHOR, 0, &bottom);
     entity->unk040.vx = top.vx;
     entity->unk040.vy = top.vy;
     entity->unk040.vz = top.vz;
@@ -91,7 +92,7 @@ void effectCacheSlotAnchors(EffectEntity *entity) {
     entity->unk038.vy = (top.vy + bottom.vy) / 2;
     entity->unk038.vz = (top.vz + bottom.vz) / 2;
     entity->unk030.vx = bottom.vx;
-    entity->unk030.vy = slot->unk024;
+    entity->unk030.vy = slot->shadowPlaneY;
     entity->unk030.vz = bottom.vz;
 }
 
@@ -115,15 +116,15 @@ void effectSlotAnchorMid(EffectEntity *entity, SVECTOR *out) {
  *        names.
  */
 void effectCacheAnimSlotAnchors(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->animSet->slot];
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->animSet->slot];
     SVECTOR top;
     SVECTOR bottom;
 
-    if (!(slot->flags & BATTLE_SLOT_FLAG_UNK02)) {
+    if (!(slot->stateFlags.fields.flags & BATTLE_SLOT_FLAG_ACTIVE)) {
         return;
     }
-    func_800B3960(slot, 0xF0, 0, &top);
-    func_800B3960(slot, 0xF1, 0, &bottom);
+    CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_EFFECT_ANCHOR_F0, 0, &top);
+    CalculateBattleModelPointWorldPosition(slot, BATTLE_MODEL_POINT_BOTTOM_ANCHOR, 0, &bottom);
     entity->unk040.vx = top.vx;
     entity->unk040.vy = top.vy;
     entity->unk040.vz = top.vz;
@@ -131,7 +132,7 @@ void effectCacheAnimSlotAnchors(EffectEntity *entity) {
     entity->unk038.vy = (top.vy + bottom.vy) / 2;
     entity->unk038.vz = (top.vz + bottom.vz) / 2;
     entity->unk030.vx = bottom.vx;
-    entity->unk030.vy = slot->unk024;
+    entity->unk030.vy = slot->shadowPlaneY;
     entity->unk030.vz = bottom.vz;
 }
 
@@ -159,10 +160,10 @@ void effectAnimSlotAnchorMid(EffectEntity *entity, SVECTOR *out) {
  * @param entity Entity whose model is measured.
  */
 void effectUpdateModelBounds(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->unk02D];
-    EffectSkeleton *skeleton = slot->mesh->skeleton;
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->unk02D];
+    EffectSkeleton *skeleton = slot->modelAnimation.object.mesh->skeleton;
     EffectJoint *joint = skeleton->joints;
-    EffectBoundsScratch *b = func_800B3698(sizeof(EffectBoundsScratch));
+    EffectBoundsScratch *b = AllocateBattleScratchpad(sizeof(EffectBoundsScratch));
     SVECTOR *bounds;
     s32 i;
     s16 x = joint->mtx.t[0];
@@ -180,10 +181,10 @@ void effectUpdateModelBounds(EffectEntity *entity) {
     b->v.vx = 0;
     b->v.vy = 0;
     joint = &skeleton->joints[1];
-    for (i = 1; i < skeleton->count; i++) {
+    for (i = 1; i < skeleton->control.fields.jointCount; i++) {
         SetRotMatrix(&joint->mtx);
         SetTransMatrix(&joint->mtx);
-        b->v.vz = -joint->unk002;
+        b->v.vz = -joint->boneLength;
         gte_ldv0(&b->v);
         gte_mvmva(1, 0, 0, 0, 0);
         gte_stlvnl(&b->pos);
@@ -210,7 +211,7 @@ void effectUpdateModelBounds(EffectEntity *entity) {
     bounds = (SVECTOR *)entity->unk048;
     bounds[0] = b->min;
     bounds[1] = b->max;
-    func_800B36B8(sizeof(EffectBoundsScratch));
+    ReleaseBattleScratchpad(sizeof(EffectBoundsScratch));
 }
 
 /** @brief Copy the linked model's bounding box out to @p min and @p max. */
@@ -270,21 +271,21 @@ s16 effectModelHeight(EffectEntity *entity) {
 
 /** @brief Y of the top of the linked model, in battle-entity space. */
 s16 effectModelTop(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->unk02D];
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->unk02D];
 
     return slot->pos.vy + entity->unk014->boundsMax.vy;
 }
 
 /** @brief Y of the bottom of the linked model, in battle-entity space. */
 s16 effectModelBottom(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->unk02D];
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->unk02D];
 
     return slot->pos.vy + entity->unk014->boundsMin.vy;
 }
 
 /** @brief A random point up the linked model, in battle-entity space. */
 s16 effectModelRandomY(EffectEntity *entity) {
-    BattleEffectSlot *slot = &D_800EF2D0[entity->unk02D];
+    BattleEffectSlot *slot = &g_battleEntitySlots[entity->unk02D];
     EffectModel *model = entity->unk014;
     s16 height = model->boundsMax.vy - model->boundsMin.vy;
     s16 offset = (rand() & 0xFFF) * height / 4096;
@@ -296,7 +297,7 @@ s16 effectModelRandomY(EffectEntity *entity) {
 s16 effectModelCentreY(EffectEntity *entity) {
     EffectModel *model = entity->unk014;
 
-    return D_800EF2D0[entity->unk02D].pos.vy +
+    return g_battleEntitySlots[entity->unk02D].pos.vy +
            (model->boundsMax.vy + model->boundsMin.vy) / 2;
 }
 

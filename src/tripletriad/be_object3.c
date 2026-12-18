@@ -516,7 +516,7 @@ s32 hasPendingScriptAction(void) {
  * @brief Build a card-list display string for 11 consecutive card entries.
  *
  * For each index @p base + 0..10 whose owned count (@c GetCardCount) is
- * non-negative, appends the card's name (@c func_80023A54), the icon byte
+ * non-negative, appends the card's name (@c GetTripleTriadCardName), the icon byte
  * 0xF4, the count rendered as decimal digit glyphs (+0x53, 1-3 digits), and
  * the icon byte 0xF5; every entry is terminated by a @c 2 separator. The final
  * separator is overwritten with a NUL.
@@ -533,7 +533,7 @@ void buildCardListString(u8 *out, s32 base) {
     for (i = 0; i < 11; i++) {
         count = GetCardCount(base + i);
         if (count >= 0) {
-            name = func_80023A54(base + i);
+            name = GetTripleTriadCardName(base + i);
             c = *name;
             while (c != 0) {
                 name++;
@@ -717,7 +717,7 @@ void dealRarityHand(s32 player, s32 arg1) {
     if (arg1 != 0) {
         for (i = 0; i < 0x21; i++) {
             if (*((rarity + i) + 0x4D) == arg1) {
-                if ((func_80023D04() % 100) < threshold) {
+                if ((NextSharedRandom15Bit() % 100) < threshold) {
                     D_801A2C48[player][count] = i + 0x4D;
                     count++;
                     threshold = D_80082C90.field_09 >> 1;
@@ -745,8 +745,8 @@ void dealRarityHand(s32 player, s32 arg1) {
     }
     for (i = count; i < 5; i++) {
         do {
-            rng1 = func_80023D04();
-            rng2 = func_80023D04();
+            rng1 = NextSharedRandom15Bit();
+            rng2 = NextSharedRandom15Bit();
             card = tierList[rng1 % numTiers] + (rng2 % 11);
             do { rng1 = 0; } while (0);
             if (card == 0x2F) {
@@ -767,7 +767,7 @@ void dealRarityHand(s32 player, s32 arg1) {
 /**
  * @brief Build a random 5-card hand for the given player by drawing owned cards.
  *
- * Repeatedly draws a random card id in 0..109 (@c func_80023D04 % 110); whenever
+ * Repeatedly draws a random card id in 0..109 (@c NextSharedRandom15Bit % 110); whenever
  * the player owns at least one of that card (@c GetCardCount > 0) it places the id
  * in the player's hand row @c D_801A2C48[hand] and adjusts its owned quantity via
  * @c modifyItemQuantity. Continues until 5 cards have been placed.
@@ -785,7 +785,7 @@ void buildRandomOwnedHand(s32 hand, s32 arg1) {
     i = 0;
     row = b + hand * 5;
 loop:
-    card = func_80023D04() % 110;
+    card = NextSharedRandom15Bit() % 110;
     if (GetCardCount(card) > 0) {
         row[i] = card;
         i++;
@@ -1310,7 +1310,7 @@ s32 updateClaimBoard(void) {
                     m->t[1] = 0;
                     m->t[2] = 0x100;
                     if (s0 == 0) {
-                        strcpy(g_nameBannerBuf, func_80023A54(cell->cardId));
+                        strcpy(g_nameBannerBuf, GetTripleTriadCardName(cell->cardId));
                         strcat(g_nameBannerBuf, (u8 *)&D_80182692 - 0x12 + D_80182692);
                         func_800A1D68(1, g_nameBannerBuf, 0);
                         cell->field9++;
@@ -1356,7 +1356,7 @@ s32 updateClaimBoard(void) {
                     m->t[1] = 0;
                     m->t[2] = 0x100;
                     if (s0 == 0) {
-                        strcpy(g_nameBannerBuf, func_80023A54(cell->cardId));
+                        strcpy(g_nameBannerBuf, GetTripleTriadCardName(cell->cardId));
                         strcat(g_nameBannerBuf, (u8 *)&D_80182696 - 0x16 + D_80182696);
                         func_800A1D68(1, g_nameBannerBuf, 0);
                         cell->field9++;

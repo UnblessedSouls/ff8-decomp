@@ -1,87 +1,86 @@
 #ifndef BC_OBJECT5_H
 #define BC_OBJECT5_H
 
+enum {
+    BATTLE_AI_TARGET_SELF = 0xC8,
+    BATTLE_AI_TARGET_LAST_ATTACKER = 0xCB,
+    BATTLE_AI_LOCAL_VARIABLE_BASE = 0xDC
+};
 
-u16 func_800AA034(s32, s32, s32, s32, s32);
+s32 ResolveBattleAiFilteredTargetMask(s32 selectAllMatches, s32 targetGroupOrComFileId, s32 filterComparison, s32 targetFilter);
 
-s32 func_800AA368(s32);
+s32 CountLivingBattleAiTargets(s32 entitySelector);
 
-u16 func_800AA44C(s32);
+s32 SelectOtherBattleEnemyTargetMask(s32 actorSlotIndex);
 
-s32 func_800AA4E0(void);
+s32 GetAllBattlePartyTargetMask(void);
 
-s32 func_800AA4E8(void);
+s32 GetAllBattleEnemyTargetMask(void);
 
-s32 func_800AA4F0(void);
+s32 GetAllBattleEntityTargetMask(void);
 
-s32 func_800AA4F8(s32);
+s32 FindBattleEntitySlotByComFileId(s32 comFileId);
 
-s32 func_800AA530(s32);
+s32 FindLivingBattleEntitySlotByComFileId(s32 comFileId);
 
-BattleEntity* func_800AA57C(s32, s32);
+BattleEntity *ResolveBattleAiEntityReference(s32 entityReference, s32 actorSlotIndex);
 
-s32 func_800AA68C(s32, u32, u32);
+s32 CompareBattleAiValues(s32 leftValue, u32 comparison, u32 rightValue);
 
-s32 func_800AA71C(s32, s32);
+s32 TestBattleAiEntityExists(s32 comparison, s32 comFileId);
 
-s32 func_800AA768(s32, s32);
+s32 TestBattleAiEntityAlive(s32 comparison, s32 comFileId);
 
-s32 func_800AA7B4(s32, s32);
+s32 TestBattleAiLivingPartyMemberByGender(s32 comparison, s32 genderSelector);
 
-s32 func_800AA840(s32, s32);
+s32 TestBattleAiSlotAlive(s32 comparison, s32 entitySlotIndex);
 
-s32 func_800AA88C(s32, s32);
+s32 TestBattleAiDrawListHasGf(s32 comparison, s32 enemySlotIndex);
 
-s32 func_800AA930(s32);
+s32 TestBattleAiPartyLockFlag(s32 comparison, s32 flagBitIndex);
 
-s32 func_800AA980(s32, s32);
+s32 TestBattleAiCountdownTimer(s32 comparison);
 
-s32 func_800AA9C8(s32, s32);
+s32 TestBattleAiBitFlag(s32 flags, s32 comparison, s32 flagBitIndex);
 
-s32 func_800AAA10(s32);
+s32 TestBattleAiEntityStatus(s32 comparison, u32 statusBitIndex, BattleEntity* entity);
 
-s32 func_800AAA50(s32, s32, s32);
+s32 TestBattleAiEntityHp(s32 comparison, u32 hpThresholdSpec, BattleEntity* entity);
 
-s32 func_800AAA9C(s32, u32, BattleEntity*);
+s32 CountBattleAiEntityConditionMatch(s32 comparison, s32 conditionValue, s32 matchCount, s32 entitySlotIndex, s32 useStatusCondition);
 
-s32 func_800AAB50(s32, u32, BattleEntity*);
+s32 TestBattleAiGroupCondition(s32 targetGroup, s32 comparison, s32 conditionValue, s32 useStatusCondition);
 
-s32 func_800AABEC(s32, s32, s32, s32, s32);
+s32 AccumulateLivingBattlePartyStatusCount(s32 statusBitIndex, s32 matchingPartyCount, s32 partySlotIndex);
 
-s32 func_800AACD0(s32, s32, s32, s32);
+s32 TestAllLivingBattlePartyMembersHaveStatus(s32 statusBitIndex);
 
-s32 func_800AAE10(s32, s32, s32);
+void RestoreBattleAiActorHp(s32 actorSlotIndex);
 
-s32 func_800AAE98(s32);
+void AdjustBattleAiActorHp(s32 actorSlotIndex, s16 hpAdjustment);
 
-void func_800AAF48(s32);
+void DisplayBattleDialogueTask(s32);
 
-void func_800AAF70(s32, s16);
+void QueueBattleDialogueTask(u8 *message);
 
-void func_800AAFB8(s32);
+void UpdateDelayedBattleDialogueTask(s32);
 
-void func_800AB008(s32);
+void QueueDelayedBattleDialogueTask(u8 *message, u16 delay);
 
-void func_800AB054(s32);
+void ActivateBattleAiEnemyEntity(s16 entitySlotIndex);
 
-void func_800AB0C0(s32, u16);
+void QueueBattleActionDelay(s32 durationFrames);
 
-void func_800AB11C(s16);
+s32 FindFreeBattleEnemyEntitySlot(void);
 
-void func_800AB1AC(s32);
+void FinishBattleFormationEnemySpawn(s16 unusedEntitySlotIndex);
 
-void func_800AB208(u16);
+void ResumeBattleActionUpdatesAndEndChecks(void);
 
-s32 func_800AB24C(void);
+void SuspendBattleActionUpdatesAndEndChecks(void);
 
-void func_800AB28C(void);
+void QueueBattleEnemyDialogueForFrames(s32 entitySlotIndex, s32 messageIndex, s32 displayFrames);
 
-void func_800AB3C4(void);
-
-void func_800AB3E0(void);
-
-void func_800AB3FC(s32, s32, s32);
-
-void func_800AB488(s32, s32);
+void QueueBattleEnemyDialogue(s32 entitySlotIndex, s32 messageIndex);
 
 #endif /* BC_OBJECT5_H */

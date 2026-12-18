@@ -155,7 +155,7 @@ enum SealedAbilityFlag {
 #define CONFIG_SOUND      0x002  /**< Sound (0=stereo, 1=mono). */
 #define CONFIG_CURSOR     0x004  /**< Cursor (0=initial, 1=memory). */
 #define CONFIG_UNK_08     0x008  /**< Unknown. */
-#define CONFIG_UNK_10     0x010  /**< Unknown. */
+#define CONFIG_TARGET_LIST 0x010  /**< Start battle targeting in list mode. */
 #define CONFIG_CONTROLLER 0x020  /**< Controller (0=normal, 1=customize). */
 #define CONFIG_VIBRATION  0x040  /**< Vibration (0=off, 1=on). */
 #define CONFIG_ANALOG     0x080  /**< Unknown (bit 7). */
@@ -355,11 +355,10 @@ typedef struct {
     /* 0x1E8 */ s32 battlesWon;
     /* 0x1EC */ u16 battlesLost;
     /* 0x1EE */ u16 battlesEscaped;
-    /* 0x1F0 */ u8           pad1F0[0x20];                 /**< Battle vars / misc (continued). */
-    /* 0x210 */ u32          array210[2];
-    /* 0x218 */ u32          array[1];                      /* used in func_8009F52C */
-    /* 0x21C */ u8           pad21C[0x10];                 /**< Battle vars / misc (continued). */  
-    /* 0x22C */ u16          fieldD20;                    /**< Unknown (zeroed on save init). */
+    /* 0x1F0 */ s32          battleAiVariables[8];
+    /* 0x210 */ u32          knownMagicBits[2];
+    /* 0x218 */ u32          scannedModelBits[5];
+    /* 0x22C */ u16          limitBreakOptionFlags;          /**< Includes automatic Renzokuken trigger and Duel input options. */
     /* 0x22E */ u8           partyLockFlag;               /**< Party/menu lock bits (see PARTY_LOCK_*). */
     /* 0x22F */ u8           unk2F[16];                 /**< Battle vars / misc (continued). (SIZE NOT CONFIRMED) */
     /* 0x23F */ u8           tutoEntryCount;              /**< Current tutorial section entry count.

@@ -28,12 +28,12 @@ void *func_801A0000(EffectAnimSet *animSet) {
 
     D_801C58E0 = 0;
     D_801C58E4 = 0;
-    func_800B2A00(&D_801C59E0, &D_801C5910, 0x64, 2);
+    InitializeBattleTaskPool(&D_801C59E0, &D_801C5910, 0x64, 2);
     entity = effectSpawnTask(&D_801C59E0, func_801A4434, 0x64, NULL);
     entity->animSet = animSet;
     entity->unk02C = animSet->anims[entity->unk02A].unk000;
     entity->unk02D =
-        entity->animSet->anims[entity->unk02A].parts[entity->unk02B].unk000;
+        entity->animSet->anims[entity->unk02A].parts[entity->unk02B].primary.slotIndex;
     entity->pc = 0;
     entity->unk05A = animSet->anims->unk010;
     entity->unk058 = animSet->anims->unk011;
@@ -42,8 +42,8 @@ void *func_801A0000(EffectAnimSet *animSet) {
         entity->unk02F = entity->unk058;
     }
     if (!(animSet->flags & EFFECT_ANIMSET_FLAG_LOADED)) {
-        func_800C3BE0(&D_801A475C);
-        func_800BB084(&D_801A4F0C);
+        BindBattleCameraScriptData(&D_801A475C);
+        QueueBattleVramTimUpload(&D_801A4F0C);
     }
     D_801C58F0 = &D_801A4F0C;
     bank0 = &D_801A4F0C;
@@ -56,8 +56,8 @@ void *func_801A0000(EffectAnimSet *animSet) {
     frames += EFFECT_BANK_SIZE;
     D_801C58F0 = frames;
     D_801C5908 = frames;
-    func_800B2A00(&D_801C5B50, &D_801C59F0, 0x58, 4);
-    func_800B2A00(&D_801CD9F0, &D_801C5B60, 0x6C, 0x12C);
-    func_800B2A00(&D_801D5CF0, &D_801D3900, 0x5C, 0x64);
+    InitializeBattleTaskPool(&D_801C5B50, &D_801C59F0, 0x58, 4);
+    InitializeBattleTaskPool(&D_801CD9F0, &D_801C5B60, 0x6C, 0x12C);
+    InitializeBattleTaskPool(&D_801D5CF0, &D_801D3900, 0x5C, 0x64);
     return &D_801C59E0;
 }

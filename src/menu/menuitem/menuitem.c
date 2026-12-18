@@ -3837,7 +3837,7 @@ static void *func_801E7D18(void *ot, void *prim, s32 page, s32 rowInPage, s32 x)
 
     x3 = x2;
     y3 = y2 - 2;
-    prim = drawIcon(ot, prim, func_801F6B28(id) + 223, x3, y3, g_menuTint[MENU_TINT_NORMAL]);
+    prim = DrawIcon(ot, prim, func_801F6B28(id) + 223, x3, y3, g_menuTint[MENU_TINT_NORMAL]);
 
     tmp = y2;
 
@@ -4053,7 +4053,7 @@ static void *func_801E84A4(void *ot, void *prim, s32 page, s32 rowInPage, s32 x)
 
 /** @brief Draw the primary item list panel in the "Battle" tab. */
 static void *func_801E859C(ItemMenuState *s, void* ot, void* prim, s32 x, s32 y) {
-    prim = drawIcon(ot, prim, 77, x + 114, y, g_menuTint[MENU_TINT_NORMAL]);
+    prim = DrawIcon(ot, prim, 77, x + 114, y, g_menuTint[MENU_TINT_NORMAL]);
     g_menuDisplayCfg.iconType = ICON_ITEM;
     g_menuDisplayCfg.iconSubType = 0;
     g_menuDisplayCfg.windowBackgroundRect.x = x;
@@ -4143,7 +4143,7 @@ static void *func_801E8780(void *ot, void *prim, s32 ablPage, s32 ablRowInPage, 
     xCoord += 13;
     yCoord += 9;
 
-    prim = drawIcon(ot, prim, abl->category + 216, xCoord, yCoord - 2, g_menuTint[MENU_TINT_NORMAL]);
+    prim = DrawIcon(ot, prim, abl->category + 216, xCoord, yCoord - 2, g_menuTint[MENU_TINT_NORMAL]);
     return func_801F0FEC(ot, prim, xCoord + 13, yCoord, getAbilityName(slot), color);
 }
 
@@ -4218,9 +4218,9 @@ static void *func_801E89C0(void *ot, void *prim, MenuDisplayConfig *cfg, s32 col
             if (button == INVALID_BUTTON_ID) {
                 break;
             }
-            prim = drawIcon(ot, prim, findNthSetBit(button & 0xF0FF, 0) + 128, x, y, color);
+            prim = DrawIcon(ot, prim, findNthSetBit(button & 0xF0FF, 0) + 128, x, y, color);
             if (i > 0) {
-                prim = drawIcon(ot, prim, ICON_DOT, x - 16, y, color);
+                prim = DrawIcon(ot, prim, ICON_DOT, x - 16, y, color);
             }
             x += 40;
         }
@@ -4278,7 +4278,7 @@ static void *func_801E8AF0(void *ot, void *prim, MenuDisplayConfig *cfg, s32 col
             x = xBase;
             y = yBase - 2;
             iconId = func_801F6B28(id) + 223;
-            prim = drawIcon(ot, prim, iconId, x, y, g_menuTint[MENU_TINT_NORMAL]);
+            prim = DrawIcon(ot, prim, iconId, x, y, g_menuTint[MENU_TINT_NORMAL]);
             
             x = xBase + 14;
             y = yBase;
@@ -4509,7 +4509,7 @@ static void *func_801E90D8(void *ot, void *prim, MenuDisplayConfig *cfg, u32 col
 
     prim = func_801E8DB0(ot, prim, cfg, color, magPage);
     prim = func_801E8C88(ot, prim, cfg, color, magPage);
-    prim = func_8002B898(ot, prim, cfg, color);
+    prim = DrawWindowFrame(ot, prim, cfg, color);
     return func_801E8FA8(ot, prim, cfg, color, magPage);
 }
 
@@ -4568,7 +4568,7 @@ static void *func_801E9248(void *ot, void *prim, MagazinePageEntry *magPage) {
     g_menuDisplayCfg.windowBackgroundRect.y = 196;
     g_menuDisplayCfg.windowBackgroundRect.w = 336;
     g_menuDisplayCfg.windowBackgroundRect.h = 20;
-    prim = func_8002B898(ot, prim, &g_menuDisplayCfg, menuTint);
+    prim = DrawWindowFrame(ot, prim, &g_menuDisplayCfg, menuTint);
     return func_801E8FA8(ot, prim, &g_menuDisplayCfg, menuTint, magPage);
 }
 
@@ -4634,7 +4634,7 @@ static void *func_801E934C(void *ot, void *prim, s32 x, s32 y, s32 entityId, s32
         statusMask = status & (STATUS_POISON | STATUS_PETRIFY | STATUS_DARKNESS | STATUS_SILENCE | STATUS_BERSERK | STATUS_ZOMBIE);
         for (i = 0; i < 16; i++) {
             if ((statusMask >> i) & 1) {
-                prim = drawIcon(ot, prim, i + 272, xCoord, yCoord, g_menuTint[MENU_TINT_NORMAL]);
+                prim = DrawIcon(ot, prim, i + 272, xCoord, yCoord, g_menuTint[MENU_TINT_NORMAL]);
                 xCoord += 17;
             }
         }

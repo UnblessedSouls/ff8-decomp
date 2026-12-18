@@ -2,10 +2,66 @@
 #define BATTLE_H
 
 #include "common.h"
+#include "battle/bc_object9.h"
 #include "psxsdk/libgpu.h"
 #include "psxsdk/libgte.h"
 #include "tim.h"
 #include "battle_anim.h"
+#include "battle/bc_object12.h"
+
+enum {
+    BATTLE_RENZOKUKEN_WITHOUT_FINISHER = 0xFFFD,
+    BATTLE_RENZOKUKEN_WITH_FINISHER = 0xFFFE,
+    BATTLE_RENZOKUKEN_FINISHER_ABILITY_ID = 0xFFFF
+};
+
+enum {
+    BATTLE_ENEMY_INNATE_ZOMBIE = 0x01,
+    BATTLE_ENEMY_INNATE_FLYING = 0x02,
+    BATTLE_ENEMY_IMMUNE_TO_LEVEL_CHANGE = 0x08,
+    BATTLE_ENEMY_STARTS_WITH_REFLECT = 0x20,
+    BATTLE_ENEMY_STARTS_WITH_SHELL = 0x40,
+    BATTLE_ENEMY_STARTS_WITH_PROTECT = 0x80
+};
+
+enum {
+    BATTLE_ACTION_QUEUE_SUBENTRY_COUNT = 2,
+    BATTLE_AI_VARIABLE_COUNT = 8,
+    BATTLE_AI_INVALID_SLOT = 0xFF,
+    BATTLE_RANDOM_CURSOR_COUNT = 8,
+    BATTLE_RANDOM_BYTE_MAX = 0xFF,
+    BATTLE_RANDOM_TABLE_SIZE = 256
+};
+
+enum {
+    BATTLE_END_MODE_VICTORY = 0,
+    BATTLE_END_MODE_VICTORY_WITHOUT_SEQUENCE = 1,
+    BATTLE_END_MODE_ESCAPE = 2,
+    BATTLE_END_MODE_DEFEAT = 3
+};
+
+enum {
+    BATTLE_TRANSITION_PREPARE_ACTION = 5,
+    BATTLE_TRANSITION_WAIT_FOR_ACTION = 6,
+    BATTLE_TRANSITION_FINISH_ACTION = 7,
+    BATTLE_TRANSITION_FINISH_TURN = 8,
+    BATTLE_TRANSITION_COMPLETE_ACTOR_TURN = 9,
+    BATTLE_TRANSITION_LOCK_ACTIONS_AND_DISABLE_UI = 10
+};
+
+void DispatchBattleActionTransition(s32 transition);
+
+enum {
+    BATTLE_PERSISTENT_STATUS_BIT_COUNT = 16,
+    BATTLE_STATUS_INVINCIBLE = 0x00000800,
+    BATTLE_STATUS_GF_SUMMONING = 0x80000000
+};
+
+enum {
+    BATTLE_ESCAPE_IDLE = 0,
+    BATTLE_ESCAPE_PENDING = 1,
+    BATTLE_ESCAPE_LOCKED = 2
+};
 
 /** @brief Battle result values (BattleConfig.result). */
 typedef enum {
@@ -17,7 +73,7 @@ typedef enum {
     BATTLE_RESULT_SOFT_RESET = 5
 } BattleResult;
 
-/** @brief BattleConfig.unk2 flag: a countdown is running. The menu clock shows it
+/** @brief Active countdown in BattleConfig.battleFlags. The menu clock shows it
  * instead of the play time, and a battle ends when it reaches 0. */
 #define BATTLE_FLAG_COUNTDOWN 0x04
 #define NO_GAMEOVER_ON_TIME_UP 0x100
@@ -28,14 +84,18 @@ typedef enum {
 /** @brief Battle command config (g_battleConfig). */
 typedef struct {
     u16 battleSceneId;
-    u16 unk2;            // Flags?, when first bit is set, escape it not possible
+    u16 battleFlags; /**< Encounter options and restrictions. */
     u8  obtainedGf[3];   // GFs drawn in this battle, to be named after it; GF_NONE for none
     u8 result; // a BattleResult
     u8 sealedAbilities; // see @c SealedAbilityFlag
-    u8  unk9;            /**< Bit 0 toggles the @c FieldVars.soundBankSelector at field-VM init. */
+    u8  soundBankSelector;            /**< Bit 0 toggles the @c FieldVars.soundBankSelector at field-VM init. */
     u8 padA[2];
-    u32 unkC;
+    u32 stepCount; /**< Copied from the field or world step accumulator. */
 } BattleConfig;
+
+enum { BATTLE_CONFIG_FLAG_SKIP_VICTORY_SEQUENCE = 0x02 };
+
+enum { BATTLE_MUSIC_VOLUME_SILENT = 0 };
 
 /** @brief Clipped rectangle result: the clipped rect + saved pre-clip position. */
 typedef struct {
@@ -85,184 +145,230 @@ typedef struct {
 
 typedef enum {
     CTRL_ACTIVE     = 0x01,
-    CTRL_FLAG_02    = 0x02,
-    CTRL_FLAG_10    = 0x10,
-    CTRL_FLAG_20    = 0x20,
-    CTRL_FLAG_30    = 0x30,
-    CTRL_FLAG_40    = 0x40,
-    CTRL_FLAG_80    = 0x80,
+    BATTLE_ENTITY_CONTROL_INITIALLY_HIDDEN = 0x02,
+    BATTLE_ENTITY_CONTROL_FLAG_UNTARGETABLE = 0x40,
     CTRL_FEMALE     = 0x100,
-    CTRL_FLAG_400   = 0x400,
+    BATTLE_ENTITY_CONTROL_GF_SUMMON_PAUSED = 0x400,
     CTRL_MELEE_WEAPON = 0x1000
 } ControlFlags;
 
-typedef struct {
-    u8 unk0;
-    u8 unk1; 
-} subStruct;
+enum {
+    BATTLE_ENTITY_CONTROL_AUTO_TURN_REQUESTED = 0x04,
+    BATTLE_ENTITY_CONTROL_TURN_REQUESTED = 0x08,
+    BATTLE_ENTITY_CONTROL_HAS_DEATH_AI_SCRIPT = 0x20,
+    BATTLE_ENTITY_CONTROL_REFLECTED_MAGIC_PENDING = 0x4000,
+    BATTLE_ENTITY_CONTROL_IMMUNE_TO_LEVEL_CHANGE = 0x8000,
+    BATTLE_ENTITY_CONTROL_IMMUNE_TO_HP_FRACTION_DAMAGE = 0x10000,
+    BATTLE_ENTITY_CONTROL_MOOGLE_DANCE_HEALING_PENDING = 0x20000
+};
+
+enum {
+    BATTLE_STATUS_EJECT = 0x10000
+};
+
+enum {
+    BATTLE_ENEMY_LEVEL_MIN = 1,
+    BATTLE_ENEMY_LEVEL_CAP = 100,
+    BATTLE_ENEMY_LEVEL_TIER_COUNT = 3,
+    BATTLE_DRAW_OPTION_COUNT = 4,
+    BATTLE_DRAW_STOCK_EFFECT_ID = 0x0F,
+    BATTLE_ENEMY_LOOT_SLOT_COUNT = 4,
+    BATTLE_ITEM_DROP_CAPACITY = 24,
+    BATTLE_CARD_REWARD_CAPACITY = 8,
+    BATTLE_CARD_ID_NONE = 0xFF,
+    BATTLE_ENTITY_CONTROL_MUGGED = 0x800
+};
 
 typedef struct {
-    subStruct sub[4];
-} Struct_func_800A8794;
-
-typedef struct{
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-} func_800A7D8C_Struct;
+    u8 magicOrGfId;
+    u8 quantityPenalty;
+} BattleEnemyDrawEntry;
 
 typedef struct {
-    u8 pad0[0x18 - 0x00];
-    func_800A7D8C_Struct unk18;
-    func_800A7D8C_Struct unk1C;
-    func_800A7D8C_Struct unk20;
-    func_800A7D8C_Struct unk24;
-    func_800A7D8C_Struct unk28;
-    func_800A7D8C_Struct unk2C;
-    func_800A7D8C_Struct unk30;
-    u8 pad1C[0xF4 - 0x34];
-    u8 unkF4;
-    u8 unkF5;
-    u8 unkF6;
-    u8 immunityFlags;   /* bit 0 forces status bit 0x40 clear, bit 1 forces flags bit 0x2000 clear (read by @c func_8009AFF0). */
-    u8 unkF8;
-    u8 unkF9;
-    u8 unkFA;
-    u8 unkFB;
-    u8 unkFC;
-    u8 unkFD;
-    u8 unkFE;
-    u8 unkFF;
-    u16 unk100;
-    u16 unk102;
-    Struct_func_800A8794 unk104[3][3];
-    u8 unk14C;
-    u8 unk14D;
+    u8 itemId;
+    u8 quantity;
+} BattleEnemyLootEntry;
+
+typedef struct {
+    u8 levelCurve;
+    u8 baseTens;
+    u8 levelHundreds;
+    u8 baseThousands;
+} BattleEnemyHpFormula;
+
+typedef struct {
+    u8 levelMultiplier;
+    u8 levelDivisor;
+    u8 baseValue;
+    u8 reductionDivisor;
+} BattleEnemyStatFormula;
+
+enum {
+    BATTLE_ENEMY_LOW_LEVEL_TIER = 0,
+    BATTLE_ENEMY_MID_LEVEL_TIER = 1,
+    BATTLE_ENEMY_HIGH_LEVEL_TIER = 2,
+    BATTLE_ENEMY_ACTIONS_PER_TIER = 16
+};
+
+typedef struct {
+    u8 commandId;
+    u8 animationSequenceId;
+    u16 abilityId;
+} BattleEnemyAction;
+
+typedef struct {
+    BattleEnemyAction actions[BATTLE_ENEMY_ACTIONS_PER_TIER];
+} BattleEnemyActionSet;
+
+typedef struct {
+    u8 name[0x18];
+    BattleEnemyHpFormula hpFormula;
+    BattleEnemyStatFormula strengthFormula;
+    BattleEnemyStatFormula vitalityFormula;
+    BattleEnemyStatFormula magicFormula;
+    BattleEnemyStatFormula spiritFormula;
+    BattleEnemyStatFormula speedFormula;
+    BattleEnemyStatFormula evasionFormula;
+    BattleEnemyActionSet actionSets[BATTLE_ENEMY_LEVEL_TIER_COUNT];
+    u8 midTierMinLevel;
+    u8 highTierMinLevel;
+    u8 cameraScriptFlags;
+    /* 0xF7 */ u8 traitsAndStartingStatusFlags;
+    u8 cardDropId;
+    u8 standardCardCommandId;
+    u8 alternateCardCommandId;
+    u8 lowTierDevourId;
+    u8 midTierDevourId;
+    u8 highTierDevourId;
+    u8 enemyFlags;
+    u8 devourResultCode;
+    u16 baseKillBonusExp;
+    u16 baseSharedExp;
+    BattleEnemyDrawEntry drawSets[BATTLE_ENEMY_LEVEL_TIER_COUNT][BATTLE_DRAW_OPTION_COUNT];
+    BattleEnemyLootEntry mugSets[BATTLE_ENEMY_LEVEL_TIER_COUNT][BATTLE_ENEMY_LOOT_SLOT_COUNT];
+    BattleEnemyLootEntry dropSets[BATTLE_ENEMY_LEVEL_TIER_COUNT][BATTLE_ENEMY_LOOT_SLOT_COUNT];
+    u8 mugRate;
+    u8 dropRate;
     u8 pad14E;
-    u8 unk14F;          /* byte read by func_800AF988. */
-    u16 unk150[8];
-    u8 unk160[8]; // size not confirmed
-    u8 unk168[40];// possibly size taken from func_800A7FD0 while calling func_800A7EE0
+    u8 rewardAp;
+    u16 renzokukenEffectIds[8];
+    u8 elementDefense[8];
+    u8 statusResistanceData[40];
 } BattleEntityData;
 
+enum {
+    BATTLE_PHASE_WAIT_FOR_INITIAL_SETUP = 0,
+    BATTLE_PHASE_SET_UP_ENTITIES = 1,
+    BATTLE_PHASE_WAIT_FOR_BATTLE_UPDATE = 2,
+    BATTLE_PHASE_BEGIN_BATTLE_UPDATE = 3,
+    BATTLE_PHASE_UPDATE = 4,
+    BATTLE_PARTY_SLOT_COUNT = 3,
+    BATTLE_ENEMY_SLOT_COUNT = 4,
+    BATTLE_PARTY_TARGET_MASK = 0x07,
+    BATTLE_UI_NO_SELECTED_PARTY_MEMBER = -1,
+    BATTLE_FORMATION_SLOT_COUNT = 8,
+    BATTLE_FORMATION_SKIP_RESULTS = 0x10,
+    BATTLE_INVALID_ENTITY_SLOT = 0xFF
+};
+
+enum BattleTargetModifierFlag {
+    BATTLE_TARGET_FLAG_RANDOM = 0x2000,
+    BATTLE_TARGET_FLAG_ALLOW_KO = 0x4000,
+    BATTLE_TARGET_FLAG_GROUP = 0x8000
+};
+
+enum {
+    BATTLE_ATTACK_DAMAGE_TYPE_PHYSICAL = 0
+};
+
+enum {
+    BATTLE_GF_SUMMON_COUNTDOWN_ACTIVE = 0x01
+};
+
 typedef struct {
-    /* 0x00 */ s32 unk0;
-    /* 0x04 */ s32 volatile unk4;
-    /* 0x08 */ u8* unk8; // stores g_kernel.magic[arg2].gfCompatibility or g_kernel.junctionableGfs[arg2 - 64].gfCompatibility
-    /* 0x0C */ u8 volatile timer;
-    /* 0x0D */ u8 control;
-    /* 0x0E */ u8 unkE;
-    /* 0x0F */ u8 entityRef;
+    /* 0x00 */ s32 actionProcessingLocked;
+    /* 0x04 */ s32 volatile battlePhase;
+    /* 0x08 */ u8 *gfCompatibilityModifiers;
+    /* 0x0C */ u8 volatile endTimer;
+    /* 0x0D */ u8 cannotEscapeNoticePending;
+    /* 0x0E */ u8 noValidActionTargets;
+    /* 0x0F */ u8 activeActorSlotIndex;
 } BattleHeader; /* 16 bytes */
 
 typedef struct {
     /* 0x00 */ s32 unk0;
-    /* 0x04 */ s32 unk4;
-    /* 0x08 */ s32 unk8;
-    /* 0x0C */ s32 unkC;
-} Unk4Struct;
+    /* 0x04 */ s32 scriptTableOffset;
+    /* 0x08 */ s32 messageOffsetsOffset;
+    /* 0x0C */ s32 messageDataOffset;
+} BattleEnemyAiSection;
 
-typedef struct {
-    /* 0x00 */ BattleEntityData** entityData;
-    /* 0x04 */ Unk4Struct** monsterAiSection;
-    /* 0x08 */ u32 flags;
-    /* 0x0C */ u32 flagsBackup;
-    /* 0x10 */ s32 volatile maxAtb;
-    /* 0x14 */ s32 volatile curAtb;
-    /* 0x18 */ s32 currentHp;
-    /* 0x1C */ s32 maxHp;
-    /* 0x20 */ s32 unk20;
-    /* 0x24 */ s32 unk24[8];
-    /* 0x44 */ u16 elemDef[8];
-    /* 0x54 */ s16 perBit[16];
-    /* 0x74 */ u16 animParam1;
-    /* 0x76 */ u16 animParam2;
-    /* 0x78 */ u16 animParam3;
-    /* 0x7A */ u8 pad7A[2];
-    /* 0x7C */ ControlFlags volatile controlFlags;
-    /* 0x80 */ u16 status;
-    /* 0x82 */ u16 statusBackup;
-    /* 0x84 */ s16 hpDisplay;     /* 0x84: HP value mirrored from BattleCharData.summoningCurrentHp. */
-    /* 0x86 */ u16 hitStatus1;
-    /* 0x88 */ u8 unk88;
-    /* 0x89 */ u8 unk89;
-    /* 0x8A */ u8 unk8A;
-    /* 0x8B */ u8 unk8B;
-    /* 0x8C */ u8 unk8C;
-    /* 0x8D */ u8 unk8D;
-    /* 0x8E */ u8 unk8E;
-    /* 0x8F */ u8 unk8F;
-    /* 0x90 */ u8 mentalRes[40];
-    /* 0xB8 */ u8 unkB8[3];
-    /* 0xBB */ u8 comFileId;
-    /* 0xBC */ u8 level;
-    /* 0xBD */ u8 unkBD[8];
-    /* 0xC5 */ u8 unkC5;
-    /* 0xC6 */ u8 unkC6;
-    /* 0xC7 */ u8 trigType;
-    /* 0xC8 */ u8 trigKey;
-    /* 0xC9 */ u8 unkC9;
-    /* 0xCA */ u8 crisisLevel;
-    /* 0xCB */ u8 padCB;
-    /* 0xCC */ u16 unkCC;
-    /* 0xCE */ u8 padCE[2];
-} BattleEntity; /* 208 bytes */
-
-/**
-* @brief Battle system block at D_800ED148.
-*
-* Top-level view: 16 BattleEntity slots followed by a region of misc state
-* fields (only @c effectMult mapped here so far).
-*
-* @note @c BattleSystemFlat is an alternative view of the same memory
-*       used in @c bc_object7.c via cast. Files needing @c volatile
-*       semantics for specific accesses should use volatile casts at
-*       the access site rather than redeclaring @c D_800ED148.
-*/
-/** @brief 6-byte unsigned (x,y,z) triple in @c BattleSystem.unkCE4. */
 typedef struct {
     u16 x;
     u16 y;
     u16 z;
 } BattleVec3u;
 
-typedef struct {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-    u16 unk4;
-    u16 unk6;
-    u32 unk8;
-    u8 unkC;
-    u8 unkD;
-    u8 unkE;
-    u8 unkF;
-    u16 unk10;
-    u16 unk12;
-    s32 unk14;
-} SubEntry; // 24 bytes
+enum {
+    BATTLE_STATUS_TIMER_SLOT_COUNT = 16,
+    BATTLE_TIMED_STATUS_COUNT = 14,
+    BATTLE_STATUS_TIMER_INACTIVE = -1111
+};
 
-/** @brief 20-byte action-queue entry in @c BattleSystem.entries. */
 typedef struct {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-    s16 unk4;
-    s16 unk6;
-    SubEntry* subEntries;
-    u8* unkC;
-    u8 unk10;
-    u8 unk11;
-    u8 pad12[2];
-} BattleEntry; /*  0x14 (20 bytes) */
+    /* 0x00 */ BattleEntityData** entityData;
+    /* 0x04 */ BattleEnemyAiSection **enemyAiSection;
+    /* 0x08 */ u32 flags;
+    /* 0x0C */ u32 modelBattleStatus;
+    /* 0x10 */ s32 volatile maxAtb;
+    /* 0x14 */ s32 volatile curAtb;
+    /* 0x18 */ s32 currentHp;
+    /* 0x1C */ s32 maxHp;
+    /* 0x20 */ s32 attackTemporaryStatusMask;
+    /* 0x24 */ s32 localAiVariables[BATTLE_AI_VARIABLE_COUNT];
+    /* 0x44 */ u16 elementalDefense[8];
+    /* 0x54 */ s16 statusTimers[BATTLE_STATUS_TIMER_SLOT_COUNT];
+    /* 0x74 */ BattleVec3u modelPosition;
+    /* 0x7A */ u8 pad7A[2];
+    /* 0x7C */ ControlFlags volatile controlFlags;
+    /* 0x80 */ u16 status;
+    /* 0x82 */ u16 modelPersistentStatus;
+    /* 0x84 */ union {
+        u16 targetMask;
+        s16 hpDisplay;
+    } actionTarget;
+    /* 0x86 */ u16 attackPersistentStatusMask;
+    /* 0x88 */ u8 lastAttackerSlotIndex;
+    /* 0x89 */ u8 lastAttackDamageType;
+    /* 0x8A */ u8 aiTurnCount;
+    /* 0x8B */ u8 lastAttackCommandId;
+    /* 0x8C */ u8 lastAttackElementMask;
+    /* 0x8D */ u8 lastAttackerComFileId;
+    /* 0x8E */ u8 lastPrimaryResultWasNonDamaging;
+    /* 0x8F */ u8 lastAttackAbilityId;
+    /* 0x90 */ u8 effectResistances[40];
+    /* 0xB8 */ union {
+        u8 reservedItemIds[BATTLE_ACTION_QUEUE_SUBENTRY_COUNT];
+        u8 selectedMagicId;
+    } actionArguments;
+    /* 0xBA */ u8 attackStatusAccuracy;
+    /* 0xBB */ u8 comFileId;
+    /* 0xBC */ u8 level;
+    /* 0xBD */ u8 stats[8];
+    /* 0xC5 */ u8 attackElementMask;
+    /* 0xC6 */ u8 attackElementPercent;
+    /* 0xC7 */ u8 pendingAiScriptType;
+    /* 0xC8 */ u8 aiTriggerSequence;
+    /* 0xC9 */ u8 remainingHitCount;
+    /* 0xCA */ u8 crisisLevel;
+    /* 0xCB */ u8 padCB;
+    /* 0xCC */ u16 returnDamageAccumulator;
+    /* 0xCE */ u8 padCE[2];
+} BattleEntity; /* 208 bytes */
 
 /** @brief Linked-list node for the @c BattleSystem.taskLinks queue.
 *
 * @c fwd is the next slot index (or 0xFF for end), @c bwd is the previous
-* slot index (or 0xFF for head). Managed by @c func_8009B2A4 / @c func_8009B320. */
+* slot index (or 0xFF for head). Managed by @c AllocateBattleTaskLink / @c ReleaseBattleTaskLink. */
 typedef struct {
     u8 fwd;     /* 0x00: forward link (next slot, 0xFF = tail) */
     u8 bwd;     /* 0x01: backward link (prev slot, 0xFF = head) */
@@ -271,203 +377,281 @@ typedef struct {
 } TaskLink; /* 0x4 */
 
 
-/** @brief Task slot in @c BattleSystem.taskData (callback + timer + done flag).
-*
-* Allocated/scheduled by @c func_8009B3D0, ticked by callbacks like
-* @c func_8009AAC4, finalized/freed by @c func_8009B520. */
-typedef void (*callback_t)(s32);
+typedef void (*BattleResourceReadCallback)(s32 fileSize);
+
+enum { BATTLE_LOGIC_TASK_CAPACITY = 16 };
+
+typedef void (*BattleLogicTaskCallback)(s32 taskSlotIndex);
+s32 AllocateBattleLogicTask(BattleLogicTaskCallback callback);
+
 typedef struct {
-    callback_t callback;   /* function pointer (called by @c func_8009B478). */
-    u32 unk4;      
+    BattleLogicTaskCallback callback;   /* function pointer (called by @c RunBattleLogicTasks). */
+    u8 *dialogueText;
     u16 timer;      /* countdown (ticked by callbacks). */
-    u16 unkA;
-    u8 unkC;
-    u8 unkD;
-    u8 unkE;
+    u16 gfSummonRequestedTargetMask;
+    u8 gfSummonerSlotIndex;
+    u8 gfSummonCommandId;
+    u8 gfSummonAbilityId;
     u8 done;        /* completion flag (1 = ready to free). */
 } TaskEntry; /* 16 bytes */
 
 typedef struct {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-} Struct_12CC; /* used in func_8009D594 */
+    u8 originalCommandId;
+    u8 magicId;
+    u8 reflectorSlotIndex;
+} BattleMagicReflection;
 
-// arrayDE8[i][j][k], i++ = 0x108, j++ = 0x18, k++ = 0xC
+enum {
+    BATTLE_CAST_COUNT_SINGLE = 1,
+    BATTLE_CAST_COUNT_DOUBLE = 2,
+    BATTLE_CAST_COUNT_TRIPLE = 3
+};
+
+enum {
+    BATTLE_COMMAND_TYPE_DUEL_FINISHER = 0xEF,
+    BATTLE_COMMAND_TYPE_ANGELO = 0xF0,
+    BATTLE_COMMAND_TYPE_DUEL_SEQUENCE = 0xF1,
+    BATTLE_DUEL_FIRST_FINISHER = 6,
+    BATTLE_DUEL_PREPARE_FINISHER = 0xFFFA,
+    BATTLE_DUEL_START_SEQUENCE = 0xFFFB,
+    BATTLE_DUEL_END_SEQUENCE = 0xFFFC,
+    BATTLE_DUEL_INPUT_WAITING = 0xFE,
+    BATTLE_DUEL_INPUT_END = 0xFF
+};
+
+enum {
+    BATTLE_ACTION_ENTRY_COUNT = 32,
+    BATTLE_ACTION_TASK_QUEUE_COUNT = 3,
+    BATTLE_ACTION_TASK_SLOT_COUNT = 11,
+    BATTLE_ACTION_TARGET_MASK_COUNT = 3,
+    BATTLE_EFFECT_ID_NONE = 0,
+    BATTLE_REFLECTION_RECORD_CAPACITY = 4,
+    BATTLE_COMMAND_TYPE_INTERNAL_ENEMY_ATTACK = 0xEC,
+    BATTLE_COMMAND_TYPE_NON_JUNCTIONABLE_GF_ATTACK = 0xF5,
+    BATTLE_COMMAND_TYPE_FORCED_KO = 0xF6,
+    BATTLE_COMMAND_TYPE_REFLECTED_MAGIC = 0xF7,
+    BATTLE_COMMAND_TYPE_RENZOKUKEN_FINISHER_SEQUENCE = 0xFA,
+    BATTLE_COMMAND_TYPE_ANIMATION_ONLY = 0xFC,
+    BATTLE_COMMAND_TYPE_GF_SUMMON = 0xFE,
+    BATTLE_COMMAND_TYPE_AI_SCRIPT_EVENT = 0xFF,
+    BATTLE_STATUS_ANGEL_WING = 0x02000000
+};
+
 typedef struct {
-    TaskLink link;
-    u16 unk4;
-    u16 unk6[3]; // func_800A5948
-} BattleUnkDE8;    /* 12 bytes */
+    u8 actorSlotIndex;
+    u8 commandId;
+    u8 secondaryAbilityId;
+    u8 commandParameter;
+    union {
+        u16 abilityId;
+        u16 aiScriptType;
+    } actionId;
+    u16 targetMasks[BATTLE_ACTION_TARGET_MASK_COUNT];
+} BattleQueuedAction;
 
-typedef struct{
-    u16 unk0;
-    u8 unk2;
-    u8 unk3;
-    u8 unk4;
-    u8 unk5;
-    u8 unk6;
-    u8 unk7;
-} InternalStruct; /* 8 bytes */
+enum {
+    BATTLE_PENDING_ACTION_PRIMARY_ENTRY = 0,
+    BATTLE_PENDING_ACTION_SLOT_COUNT = 3
+};
 
-typedef struct{
-    InternalStruct unk0[3];
-} Struct_1244;
+typedef struct {
+    u16 targetMask;
+    u8 actorSlotIndex;
+    u8 commandId;
+    u8 abilityId;
+    u8 secondaryAbilityId;
+    u8 commandParameter;
+    u8 pending;
+} BattlePendingAction;
+
+typedef struct {
+    BattlePendingAction actions[BATTLE_PENDING_ACTION_SLOT_COUNT];
+} BattlePartyPendingActions;
+
+enum {
+    BATTLE_INVENTORY_CHANGE_NONE = 0,
+    BATTLE_INVENTORY_CHANGE_ADD_ITEM = 1,
+    BATTLE_INVENTORY_CHANGE_REMOVE_MAGIC = 2
+};
+
+typedef struct {
+    u8 stageId;
+    u8 flags;
+    u8 unk02[2];
+    u8 hiddenEnemyMask;
+    u8 unk05;
+    u8 untargetableEnemyMask;
+    u8 activeEnemyMask;
+    BattleVec3u positions[BATTLE_FORMATION_SLOT_COUNT];
+    u8 modelIds[BATTLE_FORMATION_SLOT_COUNT];
+    u8 unk40[0x38];
+    u8 enemyLevelSpecs[BATTLE_FORMATION_SLOT_COUNT];
+} BattleFormationRecord;
+
+enum {
+    BATTLE_OPENING_FORMATION_STANDARD = 0,
+    BATTLE_OPENING_FORMATION_ENEMY_ADVANTAGE = 1,
+    BATTLE_OPENING_FORMATION_PARTY_BACK_ATTACKED = 2,
+    BATTLE_OPENING_FORMATION_PARTY_ADVANTAGE = 3,
+    BATTLE_OPENING_FORMATION_ENEMIES_BACK_ATTACKED = 4
+};
 
 typedef struct {
     /* 0x0000 */ BattleHeader header;
-    /* 0x0010 */ BattleEntity entities[7];
-    /* 0x05C0 */ u8 unk5C0;                         /**< Action queue head index (used by func_800B06DC). */
-    /* 0x05C1 */ u8 unk5C1;
-    /* 0x05C2 */ u8 volatile unk5C2;                /**< Misc state byte (init to 1 by func_8009A1E0/ACEC). */
-    /* 0x05C3 */ u8 unk5C3;                         /**< Misc state byte (init to 1 by func_80099FE8). */
-    /* 0x05C4 */ BattleEntry entries[32];           /**< Action queue (stride 0x14)*/
-    /* 0x0844 */ SubEntry Array844[1];
-    /* 0x085C */ u8 pad85C[0x0CDC - 0x085C];
-    /* 0x0CDC */ u8 unkCDC;
-    /* 0x0CDC */ u8 unkCDD;
-    /* 0x0CDE */ u8 padCDE[0x0CE0 - 0x0CDE];
-    /* 0x0CE0 */ u8 unkCE0;
-    /* 0x0CE1 */ u8 unkCE1;
-    /* 0x0CE2 */ u8 unkCE2;
-    /* 0x0CE3 */ u8 unkCE3;
-    /* 0x0CE4 */ BattleVec3u unkCE4[8];             /**< 8-entry x/y/z position table (read by @c func_8009A528). */
-    /* 0x0D14 */ u8 unkD14[8];                      /**< Hit-type byte table (8 entries). */
-    /* 0x0D1C */ u8 padD1C[0x0D54 - 0x0D1C];
-    /* 0x0D54 */ u8 unkD54[8];
-    /* 0x0D5C */ u8 unkD5C[8];                      /**< Per-trigger flag array (8 entries). */
-    /* 0x0D64 */ TaskLink unkD64[3][11];
-    /* 0x0DE8 */ BattleUnkDE8 arrayDE8[3][11][2];   /**< (792 bytes: 0x318) size tied to func_800A5948 */
-    /* 0x1100 */ u8 unk1100[3];                     // indexes used for taskLink
-    /* 0x1103 */ TaskLink taskLinks[16];            /**< Task queue link table (16 × 4 bytes). */
+    /* 0x0010 */ BattleEntity entities[BATTLE_ENTITY_SLOT_COUNT];
+    /* 0x05C0 */ u8 actionEntryIndex;
+    /* 0x05C1 */ u8 actionResultIndex;
+    /* 0x05C2 */ u8 volatile atbUpdatesEnabled;                /**< Battle update enable flag. */
+    /* 0x05C3 */ u8 battleLogicBusy;
+    /* 0x05C4 */ BattleActionCommand entries[BATTLE_ACTION_ENTRY_COUNT];
+    /* 0x0844 */ BattleTargetEffectResult actionResults[49];
+    /* 0x0CDC */ BattleFormationRecord formation;
+    /* 0x0D5C */ u8 formationSlotActive[BATTLE_FORMATION_SLOT_COUNT];
+    /* 0x0D64 */ TaskLink actionQueueLinks[BATTLE_ACTION_TASK_QUEUE_COUNT][BATTLE_ACTION_TASK_SLOT_COUNT];
+    /* 0x0DE8 */ BattleQueuedAction actionQueueEntries[BATTLE_ACTION_TASK_QUEUE_COUNT]
+                                           [BATTLE_ACTION_TASK_SLOT_COUNT]
+                                           [BATTLE_ACTION_QUEUE_SUBENTRY_COUNT];
+    /* 0x1100 */ u8 actionQueueHeads[BATTLE_ACTION_TASK_QUEUE_COUNT];
+    /* 0x1103 */ TaskLink taskLinks[BATTLE_LOGIC_TASK_CAPACITY];            /**< Task queue link table (16 × 4 bytes). */
     /* 0x1143 */ u8 pad1143;
-    /* 0x1144 */ TaskEntry taskData[16];            /**< Task queue data slots (16 × 16 bytes). */
-    /* 0x1244 */ Struct_1244 unk1244[3];
-    /* 0x128C */ callback_t unk128C;                /**< Cached userData for callback. */
-    /* 0x1290 */ s16 unk1290;
-    /* 0x1292 */ s16 unk1292;
-    /* 0x1294 */ s16 unk1294;
-    /* 0x1296 */ s16 unk1296;
-    /* 0x1298 */ s32 unk1298[8];
-    /* 0x12B8 */ u16 unk12B8[7];
+    /* 0x1144 */ TaskEntry taskData[BATTLE_LOGIC_TASK_CAPACITY];            /**< Task queue data slots (16 × 16 bytes). */
+    /* 0x1244 */ BattlePartyPendingActions pendingPartyActions[3];
+    /* 0x128C */ BattleResourceReadCallback resourceReadCallback;
+    /* 0x1290 */ s16 gunbladeCompletedTriggerCount;
+    /* 0x1292 */ s16 gunbladeTriggerCount;
+    /* 0x1294 */ s16 gunbladeTriggerTiming;
+    /* 0x1296 */ s16 gunbladeNominalEndTiming;
+    /* 0x1298 */ s32 sharedAiVariables[BATTLE_AI_VARIABLE_COUNT];
+    /* 0x12B8 */ u16 hitTargetMasks[7];
     /* 0x12C6 */ u8 pad12C7[0x12CC - 0x12C6];
-    /* 0x12CC */ Struct_12CC array12CC[1];          /* used in func_8009D594 */
-    /* 0x12CF */ u8 pad12CF[0x12D8 - 0x12CF];
-    /* 0x12D8 */ s32 unk12D8;                       /**< Cached length argument for callback. */
-    /* 0x12DC */ u8* unk12DC;
-    /* 0x12E0 */ s16 unk12E0;                       /**< Low 13 bits of a packed s16 field. */
-    /* 0x12E2 */ u16 unk12E2;
-    /* 0x12E4 */ u16 unk12E4;               
-    /* 0x12E6 */ u16 unk12E6;
-    /* 0x12E8 */ u8 volatile unk12E8;               /**< Misc state byte. */
-    /* 0x12E9 */ u8 volatile unk12E9;               /**< Misc state byte (touched by 12EA-gated path). */
-    /* 0x12EA */ u8 volatile unk12EA;               /**< Misc state gate byte. */
-    /* 0x12EB */ u8 volatile unk12EB;               /**< Misc state. */
+    /* 0x12CC */ BattleMagicReflection magicReflections[BATTLE_REFLECTION_RECORD_CAPACITY];
+    /* 0x12D8 */ s32 resourceFileSize;
+    /* 0x12DC */ u8* pendingActionMessage;
+    /* 0x12E0 */ s16 requestedHitTargetMask;            /**< Target bits before per-hit filtering or Cover. */
+    /* 0x12E2 */ u16 duelTargetMask;
+    /* 0x12E4 */ u16 autoSummonTimer;
+    /* 0x12E6 */ u16 automaticAbilityTargetMask;
+    /* 0x12E8 */ u8 volatile escapeState;
+    /* 0x12E9 */ u8 volatile paused;
+    /* 0x12EA */ u8 volatile pauseAllowed;
+    /* 0x12EB */ u8 volatile atbUpdateActive;               /**< Misc state. */
     /* 0x12EC */ u8 volatile unk12EC;               /**< Misc state byte (init to 0xFF). */
-    /* 0x12ED */ u8 volatile unk12ED;               /**< Misc state byte. */
-    /* 0x12EE */ u8 volatile unk12EE;               /**< Misc state byte. */
-    /* 0x12EF */ u8 volatile unk12EF;
-    /* 0x12F0 */ u8 unk12F0;
-    /* 0x12F1 */ u8 unk12F1;                        /* used as index for BattleEntity unkC8 in func_800AE414 */
-    /* 0x12F2 */ u8 unk12F2;                        /* used as index for unkD64 and unk1100 in func_800A57E0 */
-    /* 0x12F3 */ u8 unk12F3;                        /* used as index for entities in func_8009F824 */
-    /* 0x12F4 */ u8 unk12F4;
-    /* 0x12F5 */ u8 unk12F5;
+    /* 0x12ED */ u8 volatile escapeInputActive;
+    /* 0x12EE */ u8 volatile previousEscapeInputActive;
+    /* 0x12EF */ u8 volatile pendingDuelSequenceIndex;
+    /* 0x12F0 */ u8 resolvedCastCount;
+    /* 0x12F1 */ u8 activeQueueActionIndex;
+    /* 0x12F2 */ u8 activeActionTaskQueueIndex;                        
+    /* 0x12F3 */ u8 currentTargetSlotIndex;
+    /* 0x12F4 */ u8 actionFailed;
+    /* 0x12F5 */ u8 suppressHitAiTrigger;
     /* 0x12F6 */ u8 taskHead;                       /**< Head index of the task queue linked list. */
-    /* 0x12F7 */ u8 unk12F7;
-    /* 0x12F8 */ u8 unk12F8;
-    /* 0x12F9 */ u8 unk12F9;
-    /* 0x12FA */ u8 unk12FA;
-    /* 0x12FB */ u8 unk12FB; // used as index for entities (max 7)
-    /* 0x12FC */ u8 unk12FC; // used as index for unkD54,unkD14 (max 8)
-    /* 0x12FD */ u8 unk12FD;
-    /* 0x12FE */ u8 unk12FE;
+    /* 0x12F7 */ u8 gfBoostEnabled;
+    /* 0x12F8 */ u8 aiTriggerCount;
+    /* 0x12F9 */ u8 battleEndCheckDeferred;
+    /* 0x12FA */ u8 itemDropCount;
+    /* 0x12FB */ u8 pendingEnemySpawnEntitySlotIndex;
+    /* 0x12FC */ u8 pendingEnemySpawnFormationSlotIndex;
+    /* 0x12FD */ u8 actionUpdatesSuspended;
+    /* 0x12FE */ u8 clearActionQueuesOnBattleEnd;
     /* 0x12FF */ u8 unk12FF;
-    /* 0x1300 */ u8 unk1300;
-    /* 0x1301 */ u8 unk1301;
-    /* 0x1302 */ u8 unk1302;
-    /* 0x1303 */ u8 unk1303;
-    /* 0x1304 */ u8 unk1304;
-    /* 0x1305 */ u8 unk1305;
-    /* 0x1306 */ u8 unk1306;
-    /* 0x1307 */ u8 unk1307;
-    /* 0x1308 */ u8 unk1308;
-    /* 0x1309 */ u8 unk1309;
-    /* 0x130A */ u8 unk130A;
-    /* 0x130B */ u8 unk130B;
-    /* 0x130C */ u8 unk130C;
-    /* 0x130D */ u8 unk130D;
-    /* 0x130E */ u8 unk130E;
-    /* 0x130F */ s8 unk130F;                       /**< Upper 3 bits of a packed s16 field (sign-extended). */
-    /* 0x1310 */ u8 unk1310;
-    /* 0x1311 */ u8 actionType;                    /**< Queued action type (0=none, 1=stat-up message). */
-    /* 0x1312 */ u8 actionByte0;                   /**< Queued action arg 0 (stat ID for type 1). */
-    /* 0x1313 */ u8 actionByte1;                   /**< Queued action arg 1 (count for type 1). */
-    /* 0x1314 */ u8 unk1314;  
-    /* 0x1315 */ u8 unk1315;  
-    /* 0x1316 */ u8 unk1316;
-    /* 0x1317 */ u8 unk1317;
-    /* 0x1318 */ u8 unk1318;
-    /* 0x1319 */ u8 unk1319;                       /**< Misc state byte (init to 0xFF). */
-    /* 0x131A */ u8 unk131A;
-    /* 0x131B */ u8 unk131B;                       /**< More misc state. */
-    /* 0x131C */ u8 unk131C;
-    /* 0x131D */ u8 unk131D;
-    /* 0x131E */ u8 unk131E;
-    /* 0x131F */ u8 unk131F;
-    /* 0x1320 */ u8 unk1320;
-    /* 0x1321 */ u8 unk1321;
-    /* 0x1322 */ u8 unk1322;
-    /* 0x1323 */ u8 effectMult;                    /**< Damage/effect multiplier (percent). */
-    /* 0x1324 */ u8 unk1324;
-    /* 0x1325 */ u8 unk1325;
-    /* 0x1326 */ u8 unk1326;
-    /* 0x1327 */ u8 unk1327;
-    /* 0x1328 */ u8 unk1328;
-    /* 0x1329 */ u8 unk1329;
-    /* 0x132A */ u8 unk132A;
-    /* 0x132B */ u8 unk132B;
-    /* 0x132C */ u8 unk132C;
-    /* 0x132D */ u8 unk132D;
-    /* 0x132E */ u8 unk132E;
+    /* 0x1300 */ u8 deferKoProcessing;
+    /* 0x1301 */ union {
+        u8 battleEndMode;
+        u8 ultimeciaReplacementPartySlot;
+    } endOrReplacement;
+    /* 0x1302 */ u8 activeQueueSlotIndex;
+    /* 0x1303 */ u8 renzokukenDeferKoForFinisher;
+    /* 0x1304 */ u8 renzokukenFinisherPending;
+    /* 0x1305 */ u8 lastActionTargetResultCount;
+    /* 0x1306 */ u8 preserveActionTargetMask;
+    /* 0x1307 */ u8 physicalAttackCriticalHit;
+    /* 0x1308 */ u8 openingFormation;
+    /* 0x1309 */ u8 aiScriptType;
+    /* 0x130A */ u8 actionTargetsIncludeKoParty;
+    /* 0x130B */ u8 pendingMagicReflectionCount;
+    /* 0x130C */ u8 processingReflectedMagic;
+    /* 0x130D */ u8 magicReflectionReadIndex;
+    /* 0x130E */ u8 attackFlags;
+    /* 0x130F */ s8 actionTargetSelectionFlags;        /**< Upper three bits extracted from the packed target mask. */
+    /* 0x1310 */ u8 activeCommandId;
+    /* 0x1311 */ u8 pendingInventoryChangeType; /**< Operation: none, add item, or remove magic. */
+    /* 0x1312 */ u8 pendingInventoryChangeId; /**< Item or magic ID, according to operation. */
+    /* 0x1313 */ u8 pendingInventoryChangeQuantity; /**< Number of items to add or spells to remove. */
+    /* 0x1314 */ u8 automaticAbilityId;  
+    /* 0x1315 */ u8 cardCommandResultId;
+    /* 0x1316 */ u8 cardRewardCount;
+    /* 0x1317 */ u8 obtainedGfCount;
+    /* 0x1318 */ u8 drawMarkerRefreshPending;
+    /* 0x1319 */ u8 coveredTargetSlotIndex;
+    /* 0x131A */ u8 duelSequenceIndex;
+    /* 0x131B */ u8 duelMoveId;
+    /* 0x131C */ u8 duelMoveCount;
+    /* 0x131D */ u8 gilgameshAttackQueued;
+    /* 0x131E */ u8 gfSummonDamageEnabled;
+    /* 0x131F */ u8 selphieSlotsSpellId;
+    /* 0x1320 */ u8 selphieSlotsCastCount;
+    /* 0x1321 */ u8 itemSummonsBoko;
+    /* 0x1322 */ u8 moogleDanceMessageQueued;
+    /* 0x1323 */ u8 moogleDanceHealingPercent;
+    /* 0x1324 */ u8 shotAmmoIndex;
+    /* 0x1325 */ u8 shotActionCount;
+    /* 0x1326 */ u8 devourEffectPending;
+    /* 0x1327 */ u8 devourEntryIndex;
+    /* 0x1328 */ union {
+        u8 devourResultCode;
+        u8 ultimeciaReplacementCharacterId;
+    } devourOrReplacement;
+    /* 0x1329 */ u8 isRevivalAction;
+    /* 0x132A */ u8 activeMagicId;
+    /* 0x132B */ u8 stopRemainingCasts;
+    /* 0x132C */ u8 selectedCombineAttackIndex;
+    /* 0x132D */ u8 aiGameOverRequested;
+    /* 0x132E */ u8 renzokukenFinisherId;
     /* 0x132F */ u8 pad132F;
-    /* 0x1330 */ u16 unk1330[3];
-    /* 0x1338 */ s32 unk1338[3];
+    /* 0x1330 */ u16 previousPartyPersistentStatus[3];
+    /* 0x1338 */ s32 previousPartyBattleStatus[3];
 } BattleSystem; /* 0x1344 (real size undefined) */
 
-/** @brief 5-byte slot in @c BattleAnimTable.animSlots. */
 typedef struct {
-    u8 id;          /* lookup key / command byte. */
-    s8 value;       /* signed value byte. */
+    /** 0x0 */ u8 id; // An item or magic ID, a GF's battle ID, or a limit break entry such as a Blue Magic
+    /** 0x1 */ s8 count; // Item, ammo or spell stock; 1 for other populated entries
+    /** 0x2 */ u8 statusWindowFlags; // See @c StatusWindowFlag for bit functions
+    /** 0x3 */ u8 targetInfo; // See @c TargetInfoFlag for bit functions
+    /** 0x4 */ u8 flags; // See @c BattleCommandArgumentFlag for bit functions
+} BattleCommandArgument;
+
+enum { BATTLE_SUBMENU_ENTRY_CAPACITY = 32 };
+
+enum {
+    BATTLE_DRAW_CHOICE_COUNT = 2,
+    BATTLE_DRAW_OPTION_SHOW_MARKER = 0x04,
+    BATTLE_DRAW_OPTION_HIDE_TEXT = 0x08
+};
+
+/** @brief One entry in an enemy Draw list. */
+typedef struct {
+    u8 magicOrGfId;
+    u8 flags;
     u8 unk2;
-    u8 unk3;
-    u8 unk4;
-} BattleAnimSlot;
+    u8 partySnapshotCharacterId;
+} BattleEnemyDrawSlot;
 
 
-/** this struct might be related to draw function. Unk0 accessed in func_800A3094 */
+/** @brief 0x47-byte sub-entry in @c BattleItemAndEnemyTable.enemyEntries. */
 typedef struct {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-} drawSlot;
+    BattleEnemyDrawSlot drawSlots[BATTLE_DRAW_OPTION_COUNT];
+    u8 name[24];
+    u8 pad28[24];
+    u8 enemyStatMultipliers[6];
+    u8 enemyLevelTier;
+} BattleEnemyRuntimeEntry;   /* 0x47 */
 
-
-/** @brief 0x47-byte sub-entry in @c BattleAnimTable.subEntries. */
+/** @brief Battle items and enemy command data at @c g_battleItemAndEnemyTable. */
 typedef struct {
-    drawSlot array0[4]; /* size related to the index used in func_800A3094 */
-    u8 unk10;
-    u8 pad11[0x2F];
-    u8 unk40[6];
-    u8 unk46;
-} BattleAnimSubEntry;   /* 0x47 */
-
-/** @brief Battle anim/scene lookup table at @c D_800EE9E8. */
-typedef struct {
-    /* 0x000 */ BattleAnimSlot animSlots[32];      /**< 32 × 5 = 0xA0 bytes. */
-    /* 0x0A3 */ BattleAnimSubEntry subEntries[3];  /**< 3 × 0x47 = 0xD5 bytes. */
-} BattleAnimTable;
+    /* 0x000 */ BattleCommandArgument itemArgs[BATTLE_SUBMENU_ENTRY_CAPACITY];      /**< 32 × 5 = 0xA0 bytes. */
+    /* 0x0A0 */ BattleEnemyRuntimeEntry enemyEntries[4];  /**< 4 × 0x47 = 0x11C bytes. */
+} BattleItemAndEnemyTable;
 
 /** @brief Memory card subsystem data block (g_cardData). */
 typedef struct {
@@ -490,14 +674,6 @@ typedef struct {
 } BattleOtBuf;
 
 typedef struct {
-    /** 0x0 */ u8 id; // A magic ID, a GF's battle ID, or a limit break entry such as a Blue Magic
-    /** 0x1 */ s8 count; // The spell's stock or the ammo Irvine holds; 1 for anything else
-    /** 0x2 */ u8 statusWindowFlags; // See @c StatusWindowFlag for bit functions
-    /** 0x3 */ u8 targetInfo; // See @c TargetInfoFlag for bit functions
-    /** 0x4 */ u8 flags; // See @c BattleCommandArgumentFlag for bit functions
-} BattleCommandArgument;
-
-typedef struct {
     /** 0x0 */ u8 commandId; // Index into g_kernel.battleCommands
     /** 0x1 */ u8 subMenuFlags; // See @c SubMenuFlag for bit functions
     /** 0x2 */ u8 targetInfo; // See @c TargetInfoFlag for bit functions
@@ -505,19 +681,19 @@ typedef struct {
 } BattleCommand;
 
 enum BattleCommandArgumentFlag {
-    BTL_CMD_ARG_TARGETS_KO = 0x01, // the cursor can land on KO'd allies
-    BTL_CMD_ARG_UNAVAILABLE = 0x02, // greyed out, and picking it sounds the buzzer
-    BTL_CMD_ARG_JUNCTIONED = 0x04, // the spell is junctioned to a stat
-    BTL_CMD_ARG_EMPTY = 0x10 // an unused limit break entry
+    BATTLE_COMMAND_ARGUMENT_FLAG_TARGETS_KNOCKED_OUT_ALLIES = 0x01, // the cursor can land on KO'd allies
+    BATTLE_COMMAND_ARGUMENT_FLAG_UNAVAILABLE = 0x02, // greyed out, and picking it sounds the buzzer
+    BATTLE_COMMAND_ARGUMENT_FLAG_JUNCTIONED = 0x04, // the spell is junctioned to a stat
+    BATTLE_COMMAND_ARGUMENT_FLAG_EMPTY = 0x10 // an unused limit break entry
 };
 
 enum BattleCommandFlag {
-    BTL_CMD_TARGETS_KO = 0x01, // the cursor can land on KO'd allies
-    BTL_CMD_UNAVAILABLE = 0x02, // greyed out, and picking it sounds the buzzer
-    BTL_CMD_LIMIT_READY = 0x04, // show limit arrow on command if set
-    BTL_CMD_SINGLE_OR_DOUBLE = 0x08, // asks single or double before showing the commands submenu
-    BTL_CMD_MULTICAST = 0x10, // asks single, double or triple if the double or triple bit is set
-    BTL_CMD_FLASH = 0x20 // the line flashes
+    BATTLE_COMMAND_FLAG_TARGETS_KNOCKED_OUT_ALLIES = 0x01, // the cursor can land on KO'd allies
+    BATTLE_COMMAND_FLAG_UNAVAILABLE = 0x02, // greyed out, and picking it sounds the buzzer
+    BATTLE_COMMAND_FLAG_LIMIT_BREAK_READY = 0x04, // show limit arrow on command if set
+    BATTLE_COMMAND_FLAG_SINGLE_OR_DOUBLE = 0x08, // asks single or double before showing the commands submenu
+    BATTLE_COMMAND_FLAG_MULTICAST = 0x10, // asks single, double or triple if the double or triple bit is set
+    BATTLE_COMMAND_FLAG_FLASH = 0x20 // the line flashes
 };
 
 /** @brief Battle ID of GF 0; GF n is BATTLE_GF_ID_BASE + n. */
@@ -535,7 +711,7 @@ enum BattleStat {
 };
 
 typedef struct {
-    /* 0x000 */ BattleCommand drawChoices[2]; // stock/cast
+    /* 0x000 */ BattleCommand drawChoices[BATTLE_DRAW_CHOICE_COUNT]; // stock/cast
     /* 0x008 */ BattleCommand multicastChoices[3]; // single/double/triple
     /* 0x014 */ u16 summoningTimeLeft;
     /* 0x016 */ u16 summoningTime;
@@ -546,7 +722,7 @@ typedef struct {
     /* 0x01E */ BattleCommand abilityCommands[4]; // Attack/Mug + whatever abilities the character has equipped
     /* 0x02E */ BattleCommand limitBreakCommand;
     /* 0x032 */ BattleCommandArgument limitBreakArgs[16]; // e.g. irvines ammo type and quistis's limit break variants
-    /* 0x082 */ BattleCommandArgument magicArgs[32];
+    /* 0x082 */ BattleCommandArgument magicArgs[BATTLE_SUBMENU_ENTRY_CAPACITY];
     /* 0x122 */ BattleCommandArgument gfArgs[16]; 
     /* 0x172 */ s16 currentHp;
     /* 0x174 */ s16 maxHp;
@@ -595,23 +771,23 @@ typedef struct {
 #define GF_STATS_BOOST 0x01
 #define GF_STATS_LOW_HP 0x80 // HP is below a quarter of max HP
 
-typedef struct{
-    u8 unk0;
-    s8 unk1;
-} splitStruct;
+typedef struct {
+    u8 itemId;
+    s8 quantity;
+} BattleItemDrop;
 
 /** @brief Complete battle character/GF state block. */
 typedef struct {
     /* 0x000 */ BattleCharData chars[3];          /* 3 party members × 0x1D0 */
-    /* 0x570 */ u16 unk570;
-    /* 0x572 */ u16 unk572;
-    /* 0x574 */ u16 unk574[3];
-    /* 0x57A */ u16 unk57A[3];
-    /* 0x580 */ u16 unk580[16];
-    /* 0x5A0 */ u16 unk5A0[16];
-    /* 0x5C0 */ u16 unk5C0[16];
-    /* 0x5E0 */ splitStruct unk5E0[24];
-    /* 0x610 */ u8 unk610[8];
+    /* 0x570 */ u16 targetMaskWithKoEnemies;
+    /* 0x572 */ u16 targetMaskWithKoParty;
+    /* 0x574 */ u16 sharedExp[3];
+    /* 0x57A */ u16 killBonusExp[3];
+    /* 0x580 */ u16 gfSharedExp[16];
+    /* 0x5A0 */ u16 gfKillBonusExp[16];
+    /* 0x5C0 */ u16 gfAp[16];
+    /* 0x5E0 */ BattleItemDrop itemDrops[BATTLE_ITEM_DROP_CAPACITY];
+    /* 0x610 */ u8 cardRewardIds[BATTLE_CARD_REWARD_CAPACITY];
     /* 0x618 */ BattleGfEntry gfs[16]; /* 16 × 12 bytes */
     /* 0x6D8 */ u8 abilityFlags;
     /* 0x6D9 */ u8 pad6D9[7];
@@ -646,7 +822,7 @@ typedef struct {
 #define BSC_MARKER_IDX   0xFFE /**< primList[0xFFE] @ +0x4068 — map-view marker layer. */
 
 
-/** @brief Sound-command queue slot returned by @c func_8009B134.
+/** @brief Sound-command queue slot returned by @c QueueBattleActionCommand.
  *
  * The two parameter bytes at +2/+3 are sometimes written as a single u16
  * and sometimes as two separate u8s (callers vary by command id), so they
@@ -656,166 +832,193 @@ typedef struct {
     U16Split unk2;
 } SoundCmd;
 
-/** @brief 4-byte (x,z) position pair used by @c func_8009A74C battle slot layout tables. */
+/** @brief 4-byte (x,z) position pair used by @c QueueBattlePartyPlacement battle slot layout tables. */
 typedef struct {
     u16 x;
     u16 z;
 } BattlePosXZ;
 
-typedef struct{
-    u8 unk0;
-    u8 pad[0x4F];
-} D_800ECC48_Struct;
+enum {
+    BATTLE_MESSAGE_RING_SLOT_COUNT = 16,
+    BATTLE_MESSAGE_RING_SLOT_SIZE = 0x50
+};
+
+enum BattleResultEffectFlags {
+    BATTLE_RESULT_EFFECT_SUPPRESS_HP_DISPLAY = 0x01,
+    BATTLE_RESULT_EFFECT_REPEAT_SCAN = 0x02,
+    BATTLE_RESULT_EFFECT_REFRESH_TARGET_MASKS = 0x04,
+    BATTLE_RESULT_EFFECT_DEATH_REACTION = 0x08,
+    BATTLE_RESULT_EFFECT_PROTECT = 0x10,
+    BATTLE_RESULT_EFFECT_SHELL = 0x20,
+    BATTLE_RESULT_EFFECT_ENEMY_DEATH = 0x40,
+    BATTLE_RESULT_EFFECT_DEFENSE_MASK = BATTLE_RESULT_EFFECT_PROTECT | BATTLE_RESULT_EFFECT_SHELL,
+    BATTLE_RESULT_EFFECT_REFLECT = BATTLE_RESULT_EFFECT_PROTECT | BATTLE_RESULT_EFFECT_SHELL
+};
+
+enum BattleResultOutcomeFlags {
+    BATTLE_RESULT_OUTCOME_HEAL = 0x01,
+    BATTLE_RESULT_OUTCOME_CRITICAL_HIT = 0x02,
+    BATTLE_RESULT_OUTCOME_MISS = 0x04,
+    BATTLE_RESULT_OUTCOME_COVER = 0x08,
+    BATTLE_RESULT_OUTCOME_DOUBLE_TRIPLE = 0x10,
+    BATTLE_RESULT_OUTCOME_SUMMON_DAMAGE = 0x20
+};
+
+enum {
+    BATTLE_RESULT_COVER_TARGET_SHIFT = 6
+};
 
 /**
  * @brief Battle command queue / scratch buffer at @c 0x800EE4C0.
  */
 typedef struct {
-    /* 0x00 */ u8 unk0;         /**< Command byte 0 (copied from status[0] during init). */
-    /* 0x01 */ u8 unk1;         /**< Command byte 1 (copied from status[1] during init). */
-    /* 0x02 */ u8 unk2;         
-    /* 0x03 */ u8 unk3;         /**< used in func_8009BBD0*/
-    /* 0x04 */ u8 unk4;
-    /* 0x05 */ u8 flags5;        /**< Flag byte; bits 0x01 and 0x20 are set by various paths. */
-    /* 0x06 */ u8 flags6;        /**< Flag byte; bits 0x01/0x02/0x04/0x10 mark command-completion states. */
-    /* 0x07 */ u8 unk7;
-    /* 0x08 */ u8 unk8;
-    /* 0x08 */ u8 unk9;
-    /* 0x0A */ u8 unkA;    
-    /* 0x0B */ u8 unkB;
-    /* 0x0C */ u32 unkC;        /**< Scaled by 3/2 when the active entity has controlFlag bit 0x20. */
-    /* 0x10 */ u32 unk10;
-    /* 0x14 */ u32 unk14;
-    /* 0x18 */ u32 unk18;
-    /* 0x1C */ u16 statusCode;   /**< Status/command code; compared against 0x49 in func_8009D68C. */
-    /* 0x1E */ u16 unk1E;
-    /* 0x20 */ u16 unk20;
+    /* 0x00 */ u8 actorSlotIndex;
+    /* 0x01 */ u8 commandId;
+    /* 0x02 */ u8 commandParameter;
+    /* 0x03 */ u8 secondaryAbilityId;
+    /* 0x04 */ u8 hitAnimationId;
+    /* 0x05 */ u8 effectFlags;         /**< BattleResultEffectFlags */
+    /* 0x06 */ u8 outcomeFlags;        /**< BattleResultOutcomeFlags */
+    /* 0x07 */ u8 secondaryTargetSlotIndex;
+    /* 0x08 */ u8 secondaryHitAnimationId;
+    /* 0x09 */ u8 secondaryEffectFlags;
+    /* 0x0A */ u8 secondaryOutcomeFlags;
+    /* 0x0B */ u8 hitCount;
+    /* 0x0C */ u32 primaryHpAmount;        /**< Primary target HP change; outcome flags distinguish damage and recovery. */
+    /* 0x10 */ u32 primaryBattleStatus;
+    /* 0x14 */ u32 secondaryHpAmount;
+    /* 0x18 */ u32 secondaryBattleStatus;
+    /* 0x1C */ u16 primaryAbilityId;   /**< Ability or internal action code for the primary command. */
+    /* 0x1E */ u16 primaryPersistentStatus;
+    /* 0x20 */ u16 secondaryPersistentStatus;
     /* 0x22 */ u8 pad22[6];
-    /* 0x28 */ D_800ECC48_Struct something[1];
-} BattleCmdBuf;  /* 0x78 (real size undefined) */
+    /* 0x28 */ u8 messageTextRing[BATTLE_MESSAGE_RING_SLOT_COUNT][BATTLE_MESSAGE_RING_SLOT_SIZE];
+} BattleCommandBuffer;  /* 0x528 */
 
 /** @brief Animated 3D particle/effect entry processed by @c bc_object16.c. */
 typedef struct {
-    /* 0x00 */ u8  pad00[0xC];
-    /* 0x0C */ u16 frame;            /**< Frame counter, increments each tick. */
-    /* 0x0E */ s16 delay;            /**< Wait counter; skip render until 0 (used by @c func_800CDF3C). */
-    /* 0x10 */ s16 posX;             /**< Translation X. */
-    /* 0x12 */ s16 posY;             /**< Translation Y. */
-    /* 0x14 */ s16 posZ;             /**< Translation Z. */
-    /* 0x16 */ u16 cmdWord;          /**< Per-particle prim cmd word (used by @c func_800CDF3C). */
-    /* 0x18 */ u16 angle;            /**< Y rotation angle. */
-    /* 0x1A */ u16 angVel;           /**< Angular velocity (decays by >>4 each tick). */
-    /* 0x1C */ s16 sizeX;            /**< Scale X (also reused as Z). */
-    /* 0x1E */ s16 sizeXVel;         /**< Scale X velocity. */
-    /* 0x20 */ s16 sizeY;            /**< Scale Y. */
-    /* 0x22 */ s16 sizeYVel;         /**< Scale Y velocity (decays by >>3 each tick). */
-} ParticleEntry;
+    /* 0x00 */ BattleTaskHeader header;
+    /* 0x0C */ u16 frameIndex;
+    /* 0x0E */ s16 delayFrames;
+    /* 0x10 */ s16 positionX;
+    /* 0x12 */ s16 positionY;
+    /* 0x14 */ s16 positionZ;
+    /* 0x16 */ u16 clut;
+    /* 0x18 */ u16 rotationY;
+    /* 0x1A */ s16 rotationStep;
+    /* 0x1C */ s16 radialScale;
+    /* 0x1E */ s16 radialScaleStep;
+    /* 0x20 */ s16 verticalScale;
+    /* 0x22 */ s16 verticalScaleStep;
+} BattleMeshParticleTask;
 
-/**
- * @brief 0x58-byte primitive packet built by @c func_800CD35C and processed
- *        by @c func_800CBC68.
- *
- * @c func_800CBC68 dispatches through @c dispatch (an offset list) and feeds
- * the BG color triple at @c bgR/bgG/bgB into the GTE BG color registers
- * (RBK/GBK/BBK at COP2 $21/$22/$23) after a @c <<4 scale. Most of the
- * remaining bytes are still unmapped.
- */
+typedef struct BattleEffectMesh {
+    /* 0x00 */ u32 primitiveDataOffset;
+    /* 0x04 */ s32 vertexCount;
+    /* 0x08 */ SVECTOR vertices[0];
+} BattleEffectMesh;
+
 typedef struct {
-    /* 0x00 */ s32 *dispatch;        /**< Pointer to dispatch list (handler addr at @c [0]). */
-    /* 0x04 */ u8  pad04[0x4];       /**< Tail pointer (set to dispatch+8 in some flag paths). */
-    /* 0x08 */ u8  bgR;              /**< GTE background red (loaded into RBK after @c <<4). */
-    /* 0x09 */ u8  bgG;              /**< GTE background green (loaded into GBK). */
-    /* 0x0A */ u8  bgB;              /**< GTE background blue (loaded into BBK). */
-    /* 0x0B */ u8  pad0B;
-    /* 0x0C */ s32 depth;            /**< Depth/sort key. */
-    /* 0x10 */ u8  pad10[0x4];
-    /* 0x14 */ s32 cmd;              /**< Packet command word (set to @c 0x3867 here). */
-    /* 0x18 */ u8  pad18[0x4];       /**< Cleared when flag bit @c 0x1000 unset. */
-    /* 0x1C */ s32 flags;            /**< Attribute/flag word (bits @c 0x1000 / @c 0x2000 read by @c func_800CBC68). */
-    /* 0x20 */ u8  pad20[0x38];      /**< Working pointer + remaining unmapped fields. */
+    /* 0x00 */ BattleEffectMesh *mesh;
+    /* 0x04 */ SVECTOR *vertices;
+    /* 0x08 */ union {
+        u32 packed;
+        CVECTOR channels;
+    } farColor;
+    /* 0x0C */ s32 depthCue;
+    /* 0x10 */ u16 texturePage;
+    /* 0x12 */ u16 unk12;
+    /* 0x14 */ s32 clutOverride;
+    /* 0x18 */ u32 textureUvOffset;
+    /* 0x1C */ s32 flags;
+    /* 0x20 */ s32 *primitiveCursor;
+    /* 0x24 */ s32 nclipResult;
+    /* 0x28 */ u32 unk28;
+    /* 0x2C */ s32 orderingTableDepth;
+    /* 0x30 */ u32 gteFlags;
+    /* 0x34 */ u8 unk34[0x24];
 } BattleEffectPrim; /* 0x58 */
 
 /* ---------------------------------------------------------------- *
  *  Battle data symbols (battle overlay region).
  * ---------------------------------------------------------------- */
 
-extern s16             D_8005F11C;
-extern u8              D_8005F170;   /**< Cleared once at boot by loadKernel and set only by
+extern u8              g_debugMenuEntered;   /**< Cleared once at boot by loadKernel and set only by
                                             the debug overlay's entry, which only RunBattleModes state 4
                                             reaches; gates the magic menu's refill-all shortcut. */
 extern BattleCharState g_battleChars;  // 0x80078720
 extern BattleConfig    g_battleConfig; // 0x80082C08
-extern u8              D_80098030[];
+extern const u8        g_battleRandomByteTable[BATTLE_RANDOM_TABLE_SIZE];
 extern BattleSceneCtx* D_800D244C;
-extern s32             D_800E19B4[];
-extern s32             D_800E19BC[];
-extern u16             D_800E3CA4[];
-extern BattlePosXZ     D_800E3CA8[];
-extern BattlePosXZ     D_800E3CB0[];
-extern u8              D_800E3CBC[];
-extern u8              D_800E3CC5;
-extern u8              D_800E3CC6;
-extern u8              D_800E3CE8;
-extern u8              D_800E3CEC[];
-extern u8              D_800E3CF0;
-extern u8              D_800E3CF1;
-extern D_800ECC48_Struct D_800ECC48[];
-extern BattleSystem    D_800ED148;
-extern BattleCmdBuf    D_800EE4C0;
-extern BattleAnimTable D_800EE9E8; // (D_800EE9B3 = D_800EE9E8-3)
-extern u8              D_800EEBA8[];
-extern u8              D_800EEBB0;
-extern u8              D_800EEBB8;
-extern u8              D_800EEBB9;
-extern u8              D_800EEBBA;
-extern u8              D_800EEBBB;
-extern u8              D_800EEBBC;
-extern u8              D_800EEBBD;
-extern u8              D_800EEBBE;
-extern u8              D_800EEBBF;
-extern u8              D_800EEBC0;
-extern u16             D_800EEBC2;
-extern s32             D_800EEBC4;
-extern u8              D_800EEBC8;
-extern u8              D_800EEBD0;
-extern s32             D_800EEBD8;
-extern s32             D_800EEBDC;
-extern u8              D_800EEBE0[7];
-extern u8              D_800EEBE8[];
-extern u16             D_800EEFB0;
-extern u16             D_800EF724;
+extern BattlePosXZ     g_battleSinglePartyStartPosition;
+extern BattlePosXZ     g_battleDuoPartyStartPositions[2];
+extern BattlePosXZ     g_battleTrioPartyStartPositions[3];
+extern CVECTOR g_battleDefaultModelColorCode;
+extern CVECTOR g_battleDefaultShadowColorCode;
+extern u8              g_battleCommandAnimationSequenceIds[];
+extern u8              g_battlePendingActionQueueSlotIndex;
+extern u8              g_battleEmptyAiMessage[];
+extern u8 g_battleBerserkScriptEnd[1];
+extern u8              g_battleMessageRingWriteIndex;
+extern u8              g_battleDialogueRingWriteIndex;
+extern u8 g_battleDialogueTextRing[BATTLE_MESSAGE_RING_SLOT_COUNT][BATTLE_MESSAGE_RING_SLOT_SIZE];
+extern BattleSystem    g_battleSystem;
+extern BattleCommandBuffer    g_battleCommandBuffer;
+extern BattleItemAndEnemyTable g_battleItemAndEnemyTable;
+extern u8              g_battleRandomCursors[BATTLE_RANDOM_CURSOR_COUNT];
+extern u8              g_battleRandomCursorIndex;
+extern u8              g_battleAttackElementPercent;
+extern u8              g_battleAttackElementMask;
+extern u8              g_battleAttackStatusAccuracy;
+extern u8              g_battleAttackHitRateOrModifier;
+extern u8              g_battleAttackCriticalHitBonus;
+extern u8              g_battleGfPowerModifier;
+extern u8              g_battleGfLevelModifier;
+extern u8              g_battleGfAttackLevel;
+extern u8              g_battleGfSumMagBonus;
+extern u16             g_battleAttackPersistentStatusMask;
+extern s32             g_battleAttackTemporaryStatusMask;
+extern u8              g_battleGfDamagePercent;
+extern u8              g_battleShotAmmoCount;
+extern u8              g_battleAiTargetEligibility[BATTLE_ENTITY_SLOT_COUNT];
+extern u8              g_battleMessageComposeBuffer[];
+
+enum {
+    BATTLE_MODEL_POLYGON_ALIGNMENT = sizeof(u32)
+};
+
+enum {
+    BATTLE_ACTION_CAMERA_VARIANT_COUNT = 6,
+    BATTLE_CAMERA_SEQUENCE_CONTROL_FLAG = 0x8000,
+    BATTLE_SLOT_FLAG2_EXTENDED_LINKED_STATUS_SYNC = 0x0040,
+    BATTLE_SLOT_FLAG2_WAIT_FOR_SCRIPT_UPDATE = 0x0004
+};
+
+extern u16 g_battleTargetProjectionAndCameraFlags;
+
 /* ---------------------------------------------------------------- *
  *  Battle-overlay function prototypes (battle internals).
  * ---------------------------------------------------------------- */
 
-/** @brief Apply a status flag, ORing it into the flag word. */
+void StartBattlePartyNameUpload(u8 *uploadComplete);
 
-/** @brief Set @c timers[lowest-bit-of-a1] = -0x457 on entity @p a0. */
+enum {
+    BATTLE_MENU_TEXT_MAGIC_PLURAL_SUFFIX = 0x08,
+    BATTLE_MENU_TEXT_OBTAINED_PREFIX = 0x09,
+    BATTLE_MENU_TEXT_SEPARATOR_AND_DIGITS = 0x0B,
+    BATTLE_MENU_TEXT_STOLEN_PREFIX = 0x13,
+    BATTLE_MENU_TEXT_NAME_SUFFIX = 0x1B,
+    BATTLE_MENU_TEXT_ALL_MAGIC_STOLEN = 0x75,
+    BATTLE_MENU_TEXT_MAGIC_SINGULAR_SUFFIX = 0x76
+};
 
-u16 func_800B1050(s32 stat);
+enum { BATTLE_TEXT_NO_SEPARATOR = 7 };
 
-/** @brief Look up auxiliary ability flags by stat byte (low bits). */
-
-void func_800B3128(u8 *a0);
-
-/** @brief Look up auxiliary ability flags by stat byte (high bits). */
-u16 func_800B0F9C(s32 stat);
-
-/** @brief Resolve battle scene context pointer. */
-
-/** @brief Apply a stat-effect probe; outputs (a1=stat, a2=count). */
-
-/** @brief Format helper that writes into a caller-provided buffer. */
-u8 *func_800B04A0(u32 a0, u8 *buf);
-
-/** @brief Concatenate two parts into the @c D_800EEBE8 message buffer. */
-
-/** @brief Finalize the @c D_800EEBE8 message buffer. */
-//u8 *func_800B02AC(u8 *buf);
+u8 *ComposeBattleMessageText(const u8 *firstPart, u8 separator, const u8 *secondPart);
 
 /* --- Battle animation lifecycle --- */
 
-void func_800D0608(void); /* bc_object17: overlay VSync handler (RENDER_BATTLE) */
+void UpdateBattleVSyncFrame(void); /* bc_object17: overlay VSync handler (RENDER_BATTLE) */
 
 
 
@@ -823,68 +1026,188 @@ void func_800D0608(void); /* bc_object17: overlay VSync handler (RENDER_BATTLE) 
  * Records the effect overlays share with battle.bin
  * ---------------------------------------------------------------- */
 
-/** @brief A second skeleton hung off a battle slot. */
+enum {
+    BATTLE_MODEL_ANIMATION_PACKED_FLAG_HALF_SPEED = 0x0100,
+    BATTLE_MODEL_ANIMATION_PACKED_FLAG_DOUBLE_SPEED = 0x0200,
+    BATTLE_MODEL_ANIMATION_STATE_UNLOADED = 0,
+    BATTLE_MODEL_ANIMATION_STATE_LOADING = 1,
+    BATTLE_MODEL_ANIMATION_STATE_LOADED = 2
+};
+
+typedef struct BattleAnimationObjectRef {
+    u8 modelId;
+    u8 state;
+    u16 unk02;
+    struct EffectMesh *mesh;
+} BattleAnimationObjectRef;
+
+typedef struct BattleModelAnimationState {
+    u8 animationId;
+    u8 flags;
+    s16 streamByteOffset;
+    s16 streamBitOffset;
+    u8 currentFrame;
+    u8 frameCount;
+} BattleModelAnimationState;
+
+union BattleAnimationDecodeState {
+    BattleModelAnimationState fields;
+    u16 packedControl;
+    u32 controlAndStreamByteOffset;
+};
+
+typedef struct BattleAnimationObject {
+    BattleAnimationObjectRef object;
+    struct EffectMesh *alternateMesh;
+    union BattleAnimationDecodeState decode;
+} BattleAnimationObject;
+
 struct EffectAttachment {
-    /* 0x00 */ u8 pad000[0x4];
-    /* 0x04 */ struct EffectMesh *mesh;
+    /* 0x00 */ BattleAnimationObject animation;
+    /* 0x14 */ SVECTOR rotation;
+    /* 0x1C */ SVECTOR translation;
+    /* 0x24 */ MATRIX mtx;
+}; /* 0x44 */
+
+enum {
+    BATTLE_SCRIPT_VARIABLE_BANK_SIZE = 8,
+    BATTLE_SCRIPT_BANK_VARIABLE_FIRST = 0x78,
+    BATTLE_SCRIPT_BANK_VARIABLE_LAST = 0x7F
 };
 
 typedef struct {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-    u8 pad4[0x2C - 4];
-    u16 unk2C;
-} EffectStruct;
+    /* 0x00 */ u8 scriptId;
+    /* 0x01 */ u8 delayFrames;
+    /* 0x02 */ u8 defaultScriptId;
+    /* 0x03 */ u8 pendingScriptId;
+    /* 0x04 */ s16 mainScriptVariables[BATTLE_SCRIPT_VARIABLE_BANK_SIZE];
+    /* 0x14 */ s16 localVariables[BATTLE_SCRIPT_VARIABLE_BANK_SIZE];
+    /* 0x24 */ union {
+        SVECTOR vector;
+        struct {
+            s16 offsetX;
+            s16 offsetY;
+            s16 offsetZ;
+            u8 frameCount;
+            u8 secondaryScriptId;
+        } fields;
+    } localPosition;
+    /* 0x2C */ u16 flags;
+    /* 0x2E */ u16 scriptOffset;
+    /* 0x30 */ s16 secondaryScriptVariables[BATTLE_SCRIPT_VARIABLE_BANK_SIZE];
+} BattleScriptState; /* 0x40 */
+
+typedef struct {
+    s16 minX;
+    u16 minY;
+    s16 minZ;
+    s16 maxX;
+    s16 maxY;
+    s16 maxZ;
+} BattleModelBounds;
 
 /**
- * @brief One battle entity slot; @ref D_800EF2D0 holds seven of them.
+ * @brief One battle entity slot; @ref g_battleEntitySlots holds seven of them.
  *
  * Both binaries index the table: battle.bin through the symbol, the effect
  * overlays through a pointer they are handed. Three sites in battle take the
  * table address into a local before indexing -- indexing inline emits the
  * multiply ahead of the address and does not match.
  */
+enum {
+    BATTLE_MODEL_FLAG_BIT_COUNT = 32
+};
+
+typedef struct {
+    u8 modelFlagCounters[BATTLE_MODEL_FLAG_BIT_COUNT];
+} BattleEntityStatusState;
+
+union BattleModelColorCode {
+    u32 packed;
+    CVECTOR channels;
+};
+
 typedef struct BattleEffectSlot {
-    /* 0x00 */ u16 flags;          /**< See @c BATTLE_SLOT_FLAG_*. */
-    /* 0x02 */ u16 unk02;          // flags again?
-    /* 0x04 */ u8 unk4;
-    /* 0x05 */ u8 pad5[3];
-    /* 0x08 */ s32 unk8;
-    /* 0x0C */ u16 unkC;
-    /* 0x0E */ s16 facing;         /**< Angle the slot's model is turned to. */
-    /* 0x10 */ u16 unk10;
-    /* 0x12 */ u8 pad12[0x1C - 0x12];
+    /* 0x00 */ union {
+        u32 packed;
+        struct {
+            u16 flags;
+            u16 secondaryFlags;
+        } fields;
+    } stateFlags;
+    /* 0x04 */ u8 entityId;
+    /* 0x05 */ u8 effectState;
+    /* 0x06 */ u8 effectFrame;
+    /* 0x07 */ u8 fadeOverlayIntensity;
+    /* 0x08 */ s32 modelFlags;
+    /* 0x0C */ SVECTOR rotation;   /**< The Y component is the model's facing angle. */
+    /* 0x14 */ SVECTOR basePosition;
     /* 0x1C */ SVECTOR pos;        /**< Where the slot's model stands; @c vy is
                                         the origin a model's Y bounds are summed
-                                        with. */
-    /* 0x24 */ s16 unk024;
-    /* 0x26 */ s16 unk026;
-    /* 0x28 */ u32 unk028;         /**< Packed RGB the textured prims are drawn with. */
-    /* 0x2C */ u8 pad02C[0x36 - 0x2C];
-    /* 0x36 */ u16 unk036;
-    /* 0x38 */ u8 pad038[0x3C - 0x38];
-    /* 0x3C */ s16 unk03C;         /**< Its distance above @c unk036 sizes the draw list. */
-    /* 0x3E */ u8 pad03E[0x40 - 0x3E];
+                                        with. @c pad holds its vertical offset. */
+    /* 0x24 */ s16 shadowPlaneY;
+    /* 0x26 */ s16 effectSizeFactor;
+    /* 0x28 */ union BattleModelColorCode modelColorCode;
+    /* 0x2C */ union BattleModelColorCode shadowColorCode;
+    /* 0x30 */ VECTOR *additionalModelScale;
+    /* 0x34 */ BattleModelBounds bounds;
     /* 0x40 */ MATRIX mtx;         /**< Pose the effect's render matrices start from. */
-    /* 0x60 */ u8 unk060[0x64 - 0x60];
-    /* 0x64 */ struct EffectMesh *mesh;
-    /* 0x68 */ u8 pad068[0x6C - 0x68];
-    /* 0x6C */ u8 unk06C[0x74 - 0x6C];
-    /* 0x74 */ EffectStruct* unk074;         /**< The battle entity behind the slot;
-                                        its @c 0x2C halfword carries the flags. */
-    /* 0x78 */ struct EffectAttachment *unk078;
-    /* 0x7C */ u32 unk07C;         /**< Bit @c n set: mesh part @c n is drawn. */
-    /* 0x80 */ u8 pad080[0x9C - 0x80];
+    /* 0x60 */ BattleAnimationObject modelAnimation;
+    /* 0x74 */ BattleScriptState *scriptState;
+    /* 0x78 */ struct EffectAttachment *attachment;
+    /* 0x7C */ u32 visibleModelPartsMask;         /**< Bit @c n set: mesh part @c n is drawn. */
+    /* 0x80 */ u8 weaponTier;
+    /* 0x81 */ u8 modelVariant;
+    /* 0x82 */ u8 actionCameraVariant;
+    /* 0x83 */ u8 cameraAnimationTriggerAccumulator;
+    /* 0x84 */ struct BattleModelResource *modelResource;
+    /* 0x88 */ BattleEntityStatusState *statusState;
+    /* 0x8C */ struct BattleEffectSlot *linkedSlot;
+    /* 0x90 */ u8 blinkTimer;
+    /* 0x91 */ u8 cameraScriptValue;
+    /* 0x92 */ s16 defaultScriptMinY;
+    /* 0x94 */ s16 modelScaleX;
+    /* 0x96 */ s16 modelScaleY;
+    /* 0x98 */ s16 modelScaleZ;
+    /* 0x9A */ s16 modelScale;
 } BattleEffectSlot; /* 0x9C */
 
 /** @brief Per-entity battle records the effect overlays pose their models from. */
-extern BattleEffectSlot D_800EF2D0[7];
+enum {
+    BATTLE_ENTITY_ID_C0M126 = 0x8E,
+    BATTLE_ENTITY_ID_C0M127 = 0x8F
+};
 
-#define BATTLE_SLOT_FLAG_UNK02 0x2
-#define BATTLE_SLOT_FLAG_UNK04 0x4
-#define BATTLE_SLOT_FLAG_UNK20 0x20
+extern BattleEffectSlot g_battleEntitySlots[7];
+
+struct BattleTaskPool;
+extern struct BattleTaskPool *g_battleActionEffectTaskPoolPtr;
+
+enum {
+    BATTLE_CAMERA_SELECTION_NONE = -1,
+    BATTLE_CAMERA_RESET_TARGET_SELECTION = 1,
+    BATTLE_CAMERA_SCRIPT_VAR_ANIMATION_INDEX = 0,
+    BATTLE_CAMERA_SCRIPT_VAR_FINISHER_PENDING = 1,
+    BATTLE_CAMERA_SCRIPT_VAR_FLAGS = 0x10
+};
+
+extern s16 g_battleCameraScriptLocalVariables[BATTLE_SCRIPT_VARIABLE_BANK_SIZE];
+
+union BattleCameraAnimationFlags {
+    u16 value;
+    struct {
+        u8 activeMask;
+        u8 controlFlags;
+    } bytes;
+};
+
+extern union BattleCameraAnimationFlags g_battleCameraAnimationFlags;
+
+enum {
+    BATTLE_SLOT_FLAG_ACTIVE = 0x0002,
+    BATTLE_SLOT_FLAG_HIDDEN = 0x0004
+};
+#define BATTLE_SLOT_FLAG_HIDE_SHADOW 0x20
 
 /**
  * @brief The battle renderer's graphics context.
@@ -893,58 +1216,118 @@ extern BattleEffectSlot D_800EF2D0[7];
  * battle.bin's own.
  */
 typedef struct {
-    /* 0x00 */ u8 pad000[0x14];
-    /* 0x0014 */ u32 frontOT[(0x44 - 0x14) / 4]; /**< Ordering table the screen overlays link into. */
-    /* 0x0044 */ u32 ot[(0x4040 - 0x44) / 4];   /**< Ordering table the effects link into. */
-    /* 0x4040 */ u8 unk4040[4];
+    /* 0x0000 */ u32 leadingOT[5];
+    /* 0x0014 */ u32 frontOT[12]; /**< Ordering table the screen overlays link into. */
+    /* 0x0044 */ u32 ot[0xFFF]; /**< Base for model and effect primitives. */
+    /* 0x4040 */ u32 effectShadowOT[4];
+    /* 0x4050 */ u32 betweenShadowOTs[5];
+    /* 0x4064 */ u32 entityShadowOT[4];
+    /* 0x4074 */ u32 remainingOT[0x105];
 } BattleGfx;
 
+enum {
+    BATTLE_SCREEN_TINT_COUNT = 4
+};
+
+union BattleTintColor {
+    u32 packed;
+    struct {
+        u8 r;
+        u8 g;
+        u8 b;
+        u8 unk2B;
+    } channels;
+};
+
 /**
- * @brief One of the four screen-tint entries battle steps every frame.
+ * @brief The skeleton and part table an effect's mesh is drawn from.
  *
- * @c level rises and falls under an effect's control; the three colour bytes
- * are also written together as one word.
+ * @c parts[0] is the part count; @c parts[1..] are the byte offsets of each
+ * part's command stream, measured from the table itself.
  */
+typedef struct EffectMesh {
+    /* 0x00 */ struct EffectSkeleton *skeleton;
+    /* 0x04 */ u32 *parts;
+    /* 0x08 */ union BattleModelAnimationBank *modelAnimationBank;
+    /* 0x0C */ union BattleAnimationScriptBank *animationScriptBank;
+} EffectMesh;
+
+/** Each stage model carries its own screen-tint level and color. */
 typedef struct {
-    /* 0x00 */ u16 unk000;
-    /* 0x02 */ u16 level;
-    /* 0x04 */ u8 pad004[0x28 - 0x4];
-    /* 0x28 */ u8 r;
-    /* 0x29 */ u8 g;
-    /* 0x2A */ u8 b;
-    /* 0x2B */ u8 pad02B[0x2C - 0x2B];
+    /* 0x00 */ union {
+        u32 packed;
+        struct {
+            u8 stageOverlayId;
+            u8 flags;
+            u16 level;
+        } fields;
+    } control;
+    /* 0x04 */ EffectMesh mesh;
+    /* 0x14 */ BattleAnimationObjectRef animationObject;
+    /* 0x1C */ EffectMesh *alternateMesh;
+    /* 0x20 */ u8 animationId;
+    /* 0x21 */ u8 animationFlags;
+    /* 0x22 */ s16 streamByteOffset;
+    /* 0x24 */ s16 streamBitOffset;
+    /* 0x26 */ u8 currentFrame;
+    /* 0x27 */ u8 frameCount;
+    /* 0x28 */ union BattleTintColor color;
 } BattleTint; /* 0x2C */
 
-extern BattleTint D_800EF738[];
+extern BattleTint g_battleStageModelTints[BATTLE_SCREEN_TINT_COUNT];
 
 /**
- * @name Battle state flags -- @ref D_800EEC5C
+ * @name Battle state flags -- @ref g_battleStateFlags
  *
- * One word the battle loop and its effects both test. The names are
- * placeholders; only the bit positions are established.
+ * One word the battle loop and its effects both test.
  * @{
  */
-#define BATTLE_STATE_UNK001 0x1
-#define BATTLE_STATE_UNK100 0x100
-#define BATTLE_STATE_UNK200 0x200
+#define BATTLE_STATE_ANIMATION_PAUSED 0x1
+#define BATTLE_STATE_FLAG_ACTION_EFFECT_ACTIVE 0x10
+#define BATTLE_STATE_CAMERA_SCRIPT_PAUSED 0x100
+#define BATTLE_STATE_PAUSED_FOR_CD_READ 0x200
 /** @} */
 
 /** @brief State the battle loop and its effects share; see the flags above. */
-extern s32 D_800EEC5C;
+extern s32 g_battleStateFlags;
 
-/** @brief Angle every sprite prim is rolled by unless it opts out. */
-extern s16 D_800F02A0;
+enum {
+    BATTLE_CAMERA_MODE_DISABLED = 0,
+    BATTLE_CAMERA_MODE_FREQUENCY_BASED = 1,
+    BATTLE_CAMERA_MODE_ALWAYS = 2,
+    BATTLE_CAMERA_MODE_PRESERVE_ANIMATION = 3
+};
 
-extern s16 D_800F02C2;
+enum {
+    BATTLE_CAMERA_BLEND_SHIFT = 12,
+    BATTLE_CAMERA_BLEND_COMPLETE = 1 << BATTLE_CAMERA_BLEND_SHIFT
+};
 
-/** @brief The world matrix for this frame; effect matrices compose onto it. */
-extern MATRIX D_800F02C8;
+extern s16 g_battleCameraReturnBlend;
+extern s16 g_battleProjectionDistance;
+extern u8 g_battleActionCameraMode;
+extern SVECTOR g_battleCameraPosition;
+extern SVECTOR g_battleCameraTargetPosition;
+extern s16 g_battleCameraRoll;
+extern SVECTOR g_battleCameraTranslationOffset;
+extern MATRIX g_battleCameraMatrix;
+extern s32 g_battleCameraTargetDistance;
 
-/** @brief The battle renderer's graphics context. */
-extern BattleGfx *D_800FA5E8;
+typedef struct {
+    BattleGfx *graphics;
+    s32 polygonPacketCount;
+    u8 *cursor;
+} BattleFramePacketState;
 
-/** @brief Head of the prim list a posed battle model links into. */
-extern s32 D_800FA5F0;
+extern BattleFramePacketState g_battleFramePackets;
+
+static inline BattleGfx *GetBattleGraphics(void) {
+    BattleGfx **graphics = &g_battleFramePackets.graphics;
+    return *graphics;
+}
+
+extern u8 *g_battlePacketBufferEnd;
+extern u8 *g_battlePacketCursor;
 
 
 #endif /* BATTLE_H */

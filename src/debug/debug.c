@@ -46,11 +46,11 @@ void RunDebugMenu(void) {
     g_debugMenuStartBattle = 0;
 restart:
     result = 0;
-    D_8005F170 = 1;
+    g_debugMenuEntered = 1;
     g_debugMenuCursor = 0;
-    g_battleConfig.unk9 = 0;
-    g_battleConfig.unk2 = 0;
-    g_battleConfig.unkC = 1234;
+    g_battleConfig.soundBankSelector = 0;
+    g_battleConfig.battleFlags = 0;
+    g_battleConfig.stepCount = 1234;
     ShowFirstPage();
     g_debugMenuStartRow = 2;
     InitGeom();
@@ -121,9 +121,9 @@ restart:
     cdReadSync(D_800974F0[i * 4], D_800974F0[i * 4 + 1], (u8 *)LOAD_BUFFER_ADDR, NULL);
     sndCmd11(0);
     sndProcessAudio(LOAD_BUFFER_ADDR, 1);
-    cdReadSync(D_800974F0[i * 4 + 2], D_800974F0[i * 4 + 3], D_8005F388, NULL);
-    D_8005F11C = sndCmd10((s32)D_8005F388);
-    sndCmdC0(D_8005F11C, 0x7F);
+    cdReadSync(D_800974F0[i * 4 + 2], D_800974F0[i * 4 + 3], g_soundSequenceBankBufferA, NULL);
+    g_musicSequenceHandle = sndCmd10((s32)g_soundSequenceBankBufferA);
+    sndCmdC0(g_musicSequenceHandle, 0x7F);
     if (result == -1) {
         g_gameMode = GAME_MODE_BATTLE;
     } else {

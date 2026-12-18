@@ -41,7 +41,7 @@ void effectTextInit(void) {
 
 /** @brief Draw @p value as eight hex glyphs at the current debug text cursor. */
 void effectTextHex(u32 value) {
-    u32 *ot = D_800FA5E8->frontOT;
+    u32 *ot = GetBattleGraphics()->frontOT;
     u8 text[9];
     s32 i;
 
@@ -93,7 +93,7 @@ void effectDrawQuad128(s16 x, s16 y, s16 tx, s16 ty, u32 clutX, s32 clutY,
     poly->x1 = poly->x3 = x + 0x7F;
     poly->y0 = poly->y1 = y;
     poly->y2 = poly->y3 = y + 0x7F;
-    AddPrim(D_800FA5E8, poly);
+    AddPrim(GetBattleGraphics(), poly);
     poly++;
     g_effectPrimCursor = poly;
 }
@@ -126,7 +126,7 @@ void effectDrawQuad256(s16 x, s16 y, s16 tx, s16 ty, u32 clutX, s32 clutY,
     poly->x1 = poly->x3 = x + 0xFF;
     poly->y0 = poly->y1 = y;
     poly->y2 = poly->y3 = y + 0xFF;
-    AddPrim(D_800FA5E8, poly);
+    AddPrim(GetBattleGraphics(), poly);
     poly++;
     g_effectPrimCursor = poly;
 }
@@ -149,7 +149,7 @@ void effectMatrixIdentity(MATRIX *m) {
 
 /** @brief Post-multiply @p m by a rotation of @p angle about X. */
 void effectMatrixRotX(MATRIX *m, s32 angle) {
-    EffectRotScratch *rot = func_800B3698(sizeof(EffectRotScratch));
+    EffectRotScratch *rot = AllocateBattleScratchpad(sizeof(EffectRotScratch));
 
     rot->sin = rsin(angle);
     rot->cos = rsin((angle + 0x400) & 0xFFF);
@@ -163,7 +163,7 @@ void effectMatrixRotX(MATRIX *m, s32 angle) {
     rot->m.m[2][1] = rot->sin;
     rot->m.m[2][2] = rot->cos;
     gte_MulMatrix0(m, &rot->m, m);
-    func_800B36B8(sizeof(EffectRotScratch));
+    ReleaseBattleScratchpad(sizeof(EffectRotScratch));
 }
 
 /**
@@ -173,7 +173,7 @@ void effectMatrixRotX(MATRIX *m, s32 angle) {
  * @param angle Rotation, in the 0x1000-per-turn units @ref rsin takes.
  */
 void effectMatrixRotY(MATRIX *m, s32 angle) {
-    EffectRotScratch *rot = func_800B3698(sizeof(EffectRotScratch));
+    EffectRotScratch *rot = AllocateBattleScratchpad(sizeof(EffectRotScratch));
 
     rot->sin = rsin(angle);
     rot->cos = rsin((angle + 0x400) & 0xFFF);
@@ -187,5 +187,5 @@ void effectMatrixRotY(MATRIX *m, s32 angle) {
     rot->m.m[2][1] = 0;
     rot->m.m[2][2] = rot->cos;
     gte_MulMatrix0(m, &rot->m, m);
-    func_800B36B8(sizeof(EffectRotScratch));
+    ReleaseBattleScratchpad(sizeof(EffectRotScratch));
 }

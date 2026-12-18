@@ -14,6 +14,8 @@
  */
 #define SND_HANDLE_NONE (-1)
 
+extern s16 g_musicSequenceHandle;
+
 /**
  * @brief SPU voice parameter block passed to func_800150A8.
  *
@@ -210,13 +212,13 @@ extern DmaState D_80077358;
 /** @brief Voice pool entry (D_80074F20, stride 16 bytes).
  *
  * Used by @c func_800BF718 to replay any queued SFX after a sound reset:
- * negative @c cmd → @c sndPlayBankSfx(cmd, arg1, fieldC, field8);
- * positive @c cmd → @c sndPlaySfx(cmd-1, arg1, fieldC, field8). */
+ * negative @c cmd → @c sndPlayBankSfx(cmd, arg1, pan, volume);
+ * positive @c cmd → @c sndPlaySfx(cmd-1, arg1, pan, volume). */
 typedef struct {
     /* 0x00 */ s32 cmd;           /**< Pending command (negative = bank SFX, zero = empty, positive = direct SFX + 1). */
     /* 0x04 */ s32 arg1;          /**< First passthrough arg. */
-    /* 0x08 */ s32 field8;        /**< Passed as the 4th arg to @c sndPlay*. */
-    /* 0x0C */ s32 fieldC;        /**< Passed as the 3rd arg to @c sndPlay*. */
+    /* 0x08 */ s32 volume;        /**< 7-bit volume passed as the fourth SFX argument. */
+    /* 0x0C */ s32 pan;           /**< 8-bit pan passed as the third SFX argument. */
 } VoicePoolEntry; /* 16 bytes */
 
 typedef struct {
@@ -420,17 +422,17 @@ extern SoundStream g_sndStream;
 typedef struct {
     /* 0x00 */ s32 bankHandle;  /**< Non-zero = bank-based playback (passed to sndPlayBankSfx). */
     /* 0x04 */ s32 field04;     /**< Sequence handle / ID (also generic SFX arg 1). */
-    /* 0x08 */ s32 field08;     /**< Generic SFX arg 2 (vol). */
-    /* 0x0C */ s32 field0C;     /**< Generic SFX arg 3 (pan). */
+    /* 0x08 */ s32 sfxPan;      /**< 8-bit SFX pan. */
+    /* 0x0C */ s32 sfxVolume;   /**< 7-bit SFX volume. */
     /* 0x10 */ s16 field10;     /**< Sequence track / priority. */
     /* 0x12 */ s16 field12;     /**< Sequence runtime state (cleared by stop helper). */
 } SeqEntry; /* 0x14 = 20 bytes */
 
 /** @brief Sound-bank A: the staging table @c toggleSoundBank returns when the selector reads as @c 0. */
-extern u8 D_8005F388[];
+extern u8 g_soundSequenceBankBufferA[];
 
 /** @brief Sound-bank B: the staging table @c toggleSoundBank returns when the selector reads as non-zero. */
-extern u8 D_80063388[];
+extern u8 g_soundSequenceBankBufferB[];
 
 /** @brief The stream's frame number: the frame whose sound the sound engine loaded
  *         last. The same address as @c g_sndStream.unk20. */

@@ -20,7 +20,7 @@ static s32 addRewardCard(s32 id, s32 count);
  * @brief Write a reward's name into @p buf.
  *
  * An item's name, or for a card (@p id has REWARD_CARD set) menu string 0x6E
- * with its 0x0A code replaced by the card's name (func_80023A54).
+ * with its 0x0A code replaced by the card's name (GetTripleTriadCardName).
  *
  * @param id Reward id: an item, or a card when REWARD_CARD is set.
  * @param buf Buffer that receives the name.
@@ -45,7 +45,7 @@ void formatRewardName(s32 id, u8 *buf)
             if (c == 0xA) {
                 src++;
                 {
-                    u8 *src2 = func_80023A54(id & 0xFF);
+                    u8 *src2 = GetTripleTriadCardName(id & 0xFF);
                     u8 c2;
 
                     while (1) {
@@ -190,7 +190,7 @@ static void stepExpRows(void) {
  *
  * Sets each named row's step (@c expStep) to all the EXP still to add and runs
  * one count-up step (stepExpRows), so level-ups and their popups come out as
- * if counted. Then adds the row's battle EXP (@c unk574 + @c unk57A of
+ * if counted. Then adds the row's battle EXP (@c sharedExp + @c killBonusExp of
  * g_battleChars) to the party member (func_8002257C) and takes the row's level,
  * current EXP and EXP to the next level from the result, capped at level 100
  * as in stepExpRows.
@@ -215,7 +215,7 @@ static void finishExpRows(void) {
     for (i = 0; i < 3; i++) {
         if (ctx->names[i] != NULL) {
             ch = &g_battleChars.chars[i];
-            level = func_8002257C(i, g_battleChars.unk574[i] + g_battleChars.unk57A[i]);
+            level = func_8002257C(i, g_battleChars.sharedExp[i] + g_battleChars.killBonusExp[i]);
             next = evalEntityXpCurve(i, level);
             ctx->level[i] = level;
             exp = ch->currentExp;

@@ -33,9 +33,9 @@ extern s32  D_80074968;
 extern s32  D_80074EB8[];
 extern s32  D_80074EBC;          /* bank-ID slot for mode 1 (D_80074EB8[1]) */
 extern s32  D_80074EC0;          /* bank-ID slot for mode 2 (D_80074EB8[2]) */
-extern s32  D_80074EC4;          /* func_80014190: bank-ID slot, default mode */
-extern s32  D_80074EC8;          /* func_80014190: bank-ID slot, mode 1 */
-extern s32  D_80074ECC;          /* func_80014190: bank-ID slot, mode 2 */
+extern s32  D_80074EC4;          /* LoadSoundBankIntoUpperSpuSlot: bank-ID slot, default mode */
+extern s32  D_80074EC8;          /* LoadSoundBankIntoUpperSpuSlot: bank-ID slot, mode 1 */
+extern s32  D_80074ECC;          /* LoadSoundBankIntoUpperSpuSlot: bank-ID slot, mode 2 */
 extern volatile s32 D_80074ED4;
 extern s32 D_80074FE0;
 extern s16 D_80074FE4;
@@ -55,13 +55,13 @@ extern s32  D_80077360;          /* active streaming handle (0 = idle) */
  *
  * @param voiceMask Sound effect / voice id (rank-up = 0x5B..0x5D, Angelo learn = 0x83, etc.).
  * @param addr      Channel / mode flag (typically 0).
- * @param volume    Volume (typically 0x80).
- * @param pan       Pan (typically 0x7F).
+ * @param pan       Stereo pan (0x80 is center).
+ * @param volume    Volume (0x7F is full volume).
  */
-extern void sndPlaySfx(s32 voiceMask, s32 addr, s32 volume, s32 pan);
+extern void sndPlaySfx(s32 voiceMask, s32 addr, s32 pan, s32 volume);
 
-/** @brief Play one SFX from a specific bank with explicit volume and pan. */
-extern s32 sndPlayBankSfx(s32 bank, s32 addr, s32 volume, s32 pan);
+/** @brief Play one SFX from a specific bank with explicit pan and volume. */
+extern s32 sndPlayBankSfx(s32 bank, s32 addr, s32 pan, s32 volume);
 
 /** @brief Stop a sequence by track pair (bank, channel) packed pair. */
 extern void sndCmd21(s32 arg0, s32 addr);
@@ -153,9 +153,9 @@ extern s32 sndResetState(void);
 extern s32 sndStreamBank(u8 *srcPtr, u32 numBytes, s32 waitDma);
 extern s32 sndProcessAudio(s32 bank, s32 arg1);
 extern s32 sndUploadBank(SndBankDesc *desc, s32 arg1);
-extern void sndSetPlaybackAddr(s32 arg0, s32 arg1);
-extern void func_80014094(SndBankDesc *desc, s32 mode, s32 arg2);
-extern void func_80014190(SndBankDesc *desc, s32 mode, s32 arg2);
+extern void sndUploadBattleCommonSampleBank(SndBankDesc *sampleBank, s32 waitForDma);
+extern void LoadSoundBankIntoLowerSpuSlot(SndBankDesc *desc, s32 mode, s32 arg2);
+extern void LoadSoundBankIntoUpperSpuSlot(SndBankDesc *desc, s32 mode, s32 arg2);
 extern s32 sndSetCdMixVolume(s32 volume);
 extern void sndCmdE0(s32 bank, s32 instrument, s32 arg2);
 extern void sndCmdE2(void);

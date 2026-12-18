@@ -115,7 +115,7 @@ static void VsyncHandler(void) {
         paceBattleTransition();
         break;
     case RENDER_BATTLE:
-        func_800D0608();
+        UpdateBattleVSyncFrame();
         break;
     case RENDER_BATTLE_RESULTS:
         vsyncGameHandler();
@@ -131,7 +131,6 @@ static void VsyncHandler(void) {
         return;
     }
 
-    // Tick the in-game clock every 59.8 vsyncs, which is a second on NTSC.
     g_secondTicker += CLOCK_TICKS_PER_VSYNC;
     if (g_secondTicker >> CLOCK_ONE_SECOND_BIT) {
         g_gameState.mainData.playTimeSeconds++;

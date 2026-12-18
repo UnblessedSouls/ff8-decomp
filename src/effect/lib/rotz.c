@@ -9,7 +9,7 @@
 
 /** @brief Turn @p m about Z by @p angle. */
 void effectMatrixRotZ(MATRIX *m, s32 angle) {
-    EffectRotScratch *rot = func_800B3698(sizeof(EffectRotScratch));
+    EffectRotScratch *rot = AllocateBattleScratchpad(sizeof(EffectRotScratch));
 
     rot->sin = rsin(angle);
     rot->cos = rsin((angle + 0x400) & 0xFFF);
@@ -23,5 +23,5 @@ void effectMatrixRotZ(MATRIX *m, s32 angle) {
     rot->m.m[2][1] = 0;
     rot->m.m[2][2] = ONE;
     gte_MulMatrix0(m, &rot->m, m);
-    func_800B36B8(sizeof(EffectRotScratch));
+    ReleaseBattleScratchpad(sizeof(EffectRotScratch));
 }

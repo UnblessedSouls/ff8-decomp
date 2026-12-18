@@ -2,12 +2,12 @@
 #define EFFECT_H
 
 #include "common.h"
+#include "battle/bc_object9.h"
+#include "battle/bc_object12.h"
 #include "psxsdk/libgte.h"
 #include "battle.h"
 #include "battle/bc_object15.h"
-#include "battle/bc_object9.h"
 #include "battle/bc_object11.h"
-#include "battle/bc_object12.h"
 #include "battle/bc_object13.h"
 
 /**
@@ -58,12 +58,6 @@ typedef struct EffectModel {
     /** 0x88 */ u8 pad088[0x100 - 0x88];
 } EffectModel; /* >= 0x100 */
 
-/** @brief One member of an animated part list; stride 24. */
-typedef struct {
-    /* 0x00 */ u8 unk000;
-    /* 0x01 */ u8 pad001[0x18 - 0x1];
-} EffectPart; /* 0x18 */
-
 /** @brief Per-part render state hung off @ref EffectRender. */
 typedef struct {
     /* 0x00 */ u8 pad000[0x4];
@@ -86,7 +80,7 @@ typedef struct {
     /* 0x000 */ void *unk000;
     /* 0x004 */ EffectRenderPart *part;
     /* 0x008 */ struct BattleEffectSlot *slot;
-    /* 0x00C */ s32 *unk00C;         /**< Head of the textured prim list, kept as a word by battle.bin. */
+    /* 0x00C */ u8 **packetCursor;
     /* 0x010 */ void **unk010;       /**< Head of the shaded prim list. */
     /* 0x014 */ MATRIX unk014;
     /* 0x034 */ MATRIX unk034;
@@ -126,7 +120,8 @@ typedef struct {
 
 /** @brief A spark task spawned by the scatter opcodes; stride 0x5C. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0x1C];
+    /* 0x00 */ BattleTaskHeader header;
+    /* 0x0C */ u8 pad00C[0x10];
     /* 0x1C */ SVECTOR pos;
     /* 0x24 */ s16 unk024;
     /* 0x26 */ u16 flags;          /**< See @c EFFECT_FLAG_*. */
@@ -164,29 +159,60 @@ typedef struct {
 
 /** @brief One animated joint: a local matrix at a fixed stride. */
 typedef struct {
-    /* 0x00 */ u8 pad000[0x2];
-    /* 0x02 */ s16 unk002;
-    /* 0x04 */ u8 pad004[0x10 - 0x4];
+    /* 0x00 */ s16 parentJointIndex;
+    /* 0x02 */ s16 boneLength;
+    /* 0x04 */ union {
+        SVECTOR rotation;
+        struct {
+            u16 rotationX;
+            u16 rotationY;
+            u16 rotationZ;
+            s16 scaleX;
+            s16 scaleY;
+            s16 scaleZ;
+        } fields;
+    } pose;
     /* 0x10 */ MATRIX mtx;
 } EffectJoint; /* 0x30 */
 
+enum {
+    BATTLE_MODEL_POINT_SELECTOR_EFFECT_ANCHOR = 0,
+    BATTLE_MODEL_POINT_SELECTOR_BOTTOM_ANCHOR = 1,
+    BATTLE_MODEL_POINT_SELECTOR_COUNT = 4
+};
+
 /** @brief Joint count followed by the joints themselves. */
 typedef struct EffectSkeleton {
-    /* 0x00 */ u8 count;
-    /* 0x01 */ u8 pad001[0x10 - 0x1];
+    /* 0x00 */ union {
+        struct {
+            u8 jointCount;
+            u8 flags;
+        } fields;
+        u16 packed;
+    } control;
+    /* 0x02 */ s16 skeletonScale;
+    /* 0x04 */ u8 modelPointBoneSelectors[BATTLE_MODEL_POINT_SELECTOR_COUNT];
+    /* 0x08 */ s16 rootTranslationX;
+    /* 0x0A */ s16 rootTranslationY;
+    /* 0x0C */ s16 rootTranslationZ;
+    /* 0x0E */ u16 unk0E;
     /* 0x10 */ EffectJoint joints[1];
 } EffectSkeleton;
 
-/**
- * @brief The skeleton and part table an effect's mesh is drawn from.
- *
- * @c parts[0] is the part count; @c parts[1..] are the byte offsets of each
- * part's command stream, measured from the table itself.
- */
-typedef struct EffectMesh {
-    /* 0x00 */ EffectSkeleton *skeleton;
-    /* 0x04 */ u32 *parts;
-} EffectMesh;
+union BattleModelAnimationBank {
+    struct {
+        s32 headerWord;
+        s32 streamOffsets[1];
+    } table;
+    u8 data[1];
+};
+
+union BattleAnimationScriptBank {
+    s16 maxScriptId;
+    s16 signedScriptOffsets[1];
+    u16 scriptOffsets[1];
+    u8 data[1];
+};
 
 /**
  * @brief Holder of a skeleton pointer.
@@ -211,7 +237,7 @@ typedef struct {
 typedef struct {
     /* 0x00 */ u8 unk000;
     /* 0x01 */ u8 pad001[0x8 - 0x1];
-    /* 0x08 */ EffectPart *parts;
+    /* 0x08 */ BattleTargetEffectResult *parts;
     /* 0x0C */ u8 pad00C[0x10 - 0xC];
     /* 0x10 */ u8 unk010;
     /* 0x11 */ u8 unk011;
@@ -234,7 +260,7 @@ typedef struct {
  * through the same pointer, which is what separates the two.
  */
 typedef struct EffectEntity {
-    /* 0x00 */ u8 pad000[0xC];
+    /* 0x00 */ BattleTaskHeader header;
     /* 0x0C */ EffectAnimSet *animSet;
     /* 0x10 */ struct EffectModel *unk010;
     /* 0x14 */ struct EffectModel *unk014;
@@ -286,6 +312,10 @@ typedef struct EffectEntity {
     /* 0xC4 */ s16 unk0C4;
     /* 0xC6 */ u8 pad0C6[0x100 - 0xC6];
 } EffectEntity; /* >= 0x100 */
+
+static inline EffectEntity *GetEffectTaskEntity(BattleTaskHeader *taskHeader) {
+    return (EffectEntity *)taskHeader;
+}
 
 /** @brief One step of an effect script: the handler for a single @c pc value. */
 typedef void (*EffectHandler)(EffectEntity *);

@@ -113,7 +113,7 @@ void effectEmitterSetup(EffectEmitter *emitter) {
         break;
     case 4:
         effectMatrixIdentity(&emitter->mtx);
-        angle = D_800EF2D0[g_effectDrawList->slot].facing;
+        angle = g_battleEntitySlots[g_effectDrawList->slot].rotation.vy;
         if (angle != 0) {
             effectMatrixRotY(&emitter->mtx, angle);
         }

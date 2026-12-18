@@ -12,7 +12,7 @@
 void effectReleaseWait(EffectEntity *entity);
 
 /** @brief Allocate an effect entity from @p pool and hang it off @p owner. */
-void *effectSpawnTask(void *pool, void *task, s32 stride, EffectEntity *owner);
+void *effectSpawnTask(struct BattleTaskPool *pool, BattleTaskCallback callback, s32 stride, EffectEntity *owner);
 
 /** @brief Cache the battle slot's two anchor points and their midpoint. */
 void effectCacheSlotAnchors(EffectEntity *entity);

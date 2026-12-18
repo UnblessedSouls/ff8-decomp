@@ -19,11 +19,11 @@ static void func_801A74CC(EffectEntity *arg0);
 static void func_801A764C(EffectEntity *arg0);
 static void func_801A77C8(EffectEntity *arg0);
 static void func_801A7870(EffectEntity *arg0);
-static s32 func_801A7878(EffectEntity *arg0);
+static s32 func_801A7878(BattleTaskHeader *taskHeader);
 static void func_801A7DA8(EffectEntity *arg0);
 static void func_801A7F90(EffectEntity *arg0);
 static void func_801A82A8(EffectEntity *arg0);
-static s32 func_801A82B0(EffectEntity *arg0);
+static s32 func_801A82B0(BattleTaskHeader *taskHeader);
 static void func_801A8750(EffectEntity *arg0);
 static void func_801A87B8(EffectEntity *arg0);
 static void func_801A8820(EffectEntity *arg0);
@@ -129,11 +129,11 @@ void func_801A7578(void) {
 INCLUDE_ASM("asm/ovl/effect_022/nonmatchings/effect_022", func_801A7580);
 
 static void func_801A764C(EffectEntity *arg0) {
-    BattleEffectSlot *slot = &D_800EF2D0[arg0->unk02D];
+    BattleEffectSlot *slot = &g_battleEntitySlots[arg0->unk02D];
 
     func_801A1508(&D_801F3118, &D_801F3108, &D_801ED318, &D_801ED348, slot, arg0->unk02D);
     arg0->flags |= EFFECT_FLAG_UNK08;
-    slot->flags |= BATTLE_SLOT_FLAG_UNK04;
+    slot->stateFlags.fields.flags |= BATTLE_SLOT_FLAG_HIDDEN;
     arg0->pc++;
 }
 
@@ -152,9 +152,9 @@ static void func_801A77C8(EffectEntity *arg0) {
     D_801F3118.unk0CE -= 256;
     if (D_801F3118.unk0CE <= 0) {
         arg0->flags &= ~EFFECT_FLAG_UNK08;
-        slot = &D_800EF2D0[arg0->unk02D];
+        slot = &g_battleEntitySlots[arg0->unk02D];
         model = arg0->unk010;
-        slot->flags &= ~BATTLE_SLOT_FLAG_UNK04;
+        slot->stateFlags.fields.flags &= ~BATTLE_SLOT_FLAG_HIDDEN;
         model->unk063 = 0;
         arg0->flags |= EFFECT_FLAG_STOP;
         arg0->pc++;
@@ -164,24 +164,24 @@ static void func_801A77C8(EffectEntity *arg0) {
 static void func_801A7870(EffectEntity *arg0) {
 }
 
-static s32 func_801A7878(EffectEntity *arg0) {
+static s32 func_801A7878(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[5] = {
         func_801A764C, func_801A76FC, func_801A776C, func_801A77C8,
         func_801A7870
     };
     EffectRender *render = &D_801F3118;
 
-    handlers[arg0->pc](arg0);
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
     render->unk0CC = (render->unk0CC + 160) & 0xFFF;
-    if (arg0->flags & EFFECT_FLAG_UNK08) {
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_UNK08) {
         func_801A1E00(render);
     }
-    arg0->unk024++;
-    if (arg0->flags & EFFECT_FLAG_STOP) {
-        if (arg0->wait != 0) {
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(arg0);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -269,19 +269,19 @@ INCLUDE_ASM("asm/ovl/effect_022/nonmatchings/effect_022", func_801A824C);
 static void func_801A82A8(EffectEntity *arg0) {
 }
 
-static s32 func_801A82B0(EffectEntity *arg0) {
+static s32 func_801A82B0(BattleTaskHeader *taskHeader) {
     EffectHandler handlers[6] = {
         func_801A813C, func_801A8184, func_801A81E0, func_801A8210,
         func_801A824C, func_801A82A8
     };
 
-    handlers[arg0->pc](arg0);
-    arg0->unk024++;
-    if (arg0->flags & EFFECT_FLAG_STOP) {
-        if (arg0->wait != 0) {
+    handlers[GetEffectTaskEntity(taskHeader)->pc](GetEffectTaskEntity(taskHeader));
+    GetEffectTaskEntity(taskHeader)->unk024++;
+    if (GetEffectTaskEntity(taskHeader)->flags & EFFECT_FLAG_STOP) {
+        if (GetEffectTaskEntity(taskHeader)->wait != 0) {
             return 0;
         }
-        effectReleaseWait(arg0);
+        effectReleaseWait(GetEffectTaskEntity(taskHeader));
         return 2;
     }
     return 0;
@@ -348,7 +348,7 @@ INCLUDE_ASM("asm/ovl/effect_022/nonmatchings/effect_022", func_801A89F0);
 
 static void func_801A8A50(EffectEntity *arg0) {
     if (arg0->unk080 == 1) {
-        func_800BFE1C(arg0->animSet->anims[arg0->unk02A].parts);
+        ApplyBattleTargetEffectResult(arg0->animSet->anims[arg0->unk02A].parts);
         arg0->flags |= EFFECT_FLAG_STOP;
         arg0->pc++;
     }
@@ -370,7 +370,8 @@ INCLUDE_ASM("asm/ovl/effect_022/nonmatchings/effect_022", func_801A8CBC);
 static void func_801A8CEC(EffectEntity *arg0) {
 }
 
-s32 func_801A8CF4(EffectEntity *arg0) {
+s32 func_801A8CF4(BattleTaskHeader *taskHeader) {
+    EffectEntity *arg0 = (EffectEntity *)taskHeader;
     EffectHandler handlers[5] = {
         func_801A8C00, func_801A8C14, func_801A8C6C, func_801A8CBC,
         func_801A8CEC
@@ -383,11 +384,11 @@ s32 func_801A8CF4(EffectEntity *arg0) {
     }
     effectCacheAnimSlotAnchors(arg0);
     handlers[arg0->pc](arg0);
-    arg0->unk05E = func_800B2B68(&D_801E40F8);
-    arg0->unk05E += func_800B2B68(&D_801E4338);
-    arg0->unk05E += func_800B2B68(&D_801EC688);
-    arg0->unk05E += func_800B2B68(&D_801ED278);
-    arg0->unk05E += func_800B2B68(&D_801ED308);
+    arg0->unk05E = ProcessBattleTaskPool(&D_801E40F8);
+    arg0->unk05E += ProcessBattleTaskPool(&D_801E4338);
+    arg0->unk05E += ProcessBattleTaskPool(&D_801EC688);
+    arg0->unk05E += ProcessBattleTaskPool(&D_801ED278);
+    arg0->unk05E += ProcessBattleTaskPool(&D_801ED308);
     arg0->unk05C++;
     arg0->unk024++;
     if (arg0->flags & EFFECT_FLAG_STOP) {
